@@ -10,22 +10,22 @@ namespace FlyWhale
                                 uint32_t height)
     {
         m_Context = &context;
-        m_Canvas = CreateRef<UI::Canvas>(width, height);
+        m_Canvas = CreateRef<UI2::Canvas>(width, height);
 
-        auto editorRoot = CreateRef<UI::Widget>("EditorRoot");
-        editorRoot->SetAnchor(UI::AnchorPreset::Stretch); 
+        auto editorRoot = CreateRef<UI2::Widget>("EditorRoot", m_Canvas.get());
+        editorRoot->SetAnchor(UI2::AnchorPreset::Stretch); 
 
-        auto mainSplit = CreateRef<UI::SplitContainer>("SidebarViewportSplit");
-        mainSplit->SetAnchor(UI::AnchorPreset::Stretch);
-        mainSplit->Vertical = false;
+        auto mainSplit = CreateRef<UI2::SplitContainer>("SidebarViewportSplit", m_Canvas.get());
+        mainSplit->SetAnchor(UI2::AnchorPreset::Stretch);
+        //mainSplit->Vertical = false;
         mainSplit->SetSplitOffset(0.25f);
         mainSplit->SetMinimumPaneSizes(200.0f, 120.0f);
 
-        auto sidebar = CreateRef<UI::Panel>("Sidebar");
-        sidebar->SetAnchor(UI::AnchorPreset::Stretch);
+        auto sidebar = CreateRef<UI2::Panel>("Sidebar", m_Canvas.get());
+        sidebar->SetAnchor(UI2::AnchorPreset::Stretch);
 
-        m_Viewport = CreateRef<UI::Viewport>(sceneFramebuffer);
-        m_Viewport->SetAnchor(UI::AnchorPreset::Stretch);
+        m_Viewport = CreateRef<UI2::Viewport>("Viewport", m_Canvas.get(), sceneFramebuffer);
+        m_Viewport->SetAnchor(UI2::AnchorPreset::Stretch);
 
         mainSplit->AddChild(sidebar);
         mainSplit->AddChild(m_Viewport);

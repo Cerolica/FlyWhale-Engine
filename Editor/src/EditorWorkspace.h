@@ -28,7 +28,9 @@ namespace FlyWhale
         }
     private:
         EditorContext* m_Context = nullptr;
-        Ref<UI::Canvas> m_Canvas;
-        Ref<UI::Viewport> m_Viewport;
+        //Ref<UI::Canvas> m_Canvas;
+        //Ref<UI::Viewport> m_Viewport;
+        Ref<UI2::Canvas> m_Canvas;
+        Ref<UI2::Viewport> m_Viewport;
     };
 }

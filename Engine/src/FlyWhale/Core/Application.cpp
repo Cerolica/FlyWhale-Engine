@@ -20,7 +20,7 @@ namespace FlyWhale
 
         FW_CORE_ASSERT(!s_Instance, "Application already exists!");
         s_Instance = this;
-        s_Instance->m_UIMode = UIMode::ImGuiEditor;
+        s_Instance->m_UIMode = UIMode::CustomEditor;
 
         m_Window = Window::Create(WindowProps(name));
         m_Window->SetEventCallback(BIND_EVENT_FN(OnEvent));
