@@ -86,9 +86,9 @@ namespace FlyWhale
             if (ImGui::TreeNodeEx((void*)typeid(TransformComponent).hash_code(), 
                                   ImGuiTreeNodeFlags_DefaultOpen, "Transform"))
             {
-                auto& transform = entity.GetComponent<TransformComponent>().Transform;
+                auto& transform = entity.GetComponent<TransformComponent>();
 
-                ImGui::DragFloat3("Position", Math::ValuePtr(transform[3]), 0.25f);
+                ImGui::DragFloat3("Position", Math::ValuePtr(transform.Translation), 0.25f);
 
                 ImGui::TreePop();
             }
@@ -103,6 +103,9 @@ namespace FlyWhale
                                   ImGuiTreeNodeFlags_DefaultOpen, "Transform"))
             {
                 auto& cameraComponent = entity.GetComponent<CameraComponent>();
+                auto& camera = cameraComponent.Camera;
+
+                ImGui::Checkbox("Primary", &cameraComponent.Primary);
 
                 const char* projectionTypetrings[] = { "Perspective", "Orthographic" };
                 const char* currentProjectionTypeString = projectionTypetrings[(int)cameraComponent.Camera.GetProjectionType()];
@@ -115,7 +118,7 @@ namespace FlyWhale
                         if (ImGui::Selectable(projectionTypetrings[i], isSelected))
                         {
                             currentProjectionTypeString = projectionTypetrings[i];
-                            cameraComponent.Camera.SetProjectionType((SceneCamera::ProjectionType)i);
+                            camera.SetProjectionType((SceneCamera::ProjectionType)i);
                         }
 
                         if (isSelected)
@@ -125,20 +128,52 @@ namespace FlyWhale
                     ImGui::EndCombo();
                 }
 
-                if (cameraComponent.Camera.GetProjectionType() == SceneCamera::ProjectionType::Perspective)
+                if (camera.GetProjectionType() == SceneCamera::ProjectionType::Perspective)
                 {
-
+                    float verticalFov = Math::Degrees(camera.GetPerspectiveVerticalFOV());
+                    if (ImGui::DragFloat("Vertical FOV", &verticalFov))
+                        camera.SetPerspectiveVerticalFOV(Math::Radians(verticalFov));
+                    
+                    float orthoNear = camera.GetPerspectiveNearClip();
+                    if (ImGui::DragFloat("Near", &orthoNear))
+                        camera.SetPerspectiveNearClip(orthoNear);
+                    
+                    float orthoFar = camera.GetPerspectiveFarClip();
+                    if (ImGui::DragFloat("Far", &orthoFar))
+                        camera.SetPerspectiveFarClip(orthoFar);
                 }
                 
-                if (cameraComponent.Camera.GetProjectionType() == SceneCamera::ProjectionType::Orthographic)
+                if (camera.GetProjectionType() == SceneCamera::ProjectionType::Orthographic)
                 {
-
+                    float orthoSize = camera.GetOrthographicSize();
+                    if (ImGui::DragFloat("Size", &orthoSize))
+                        camera.SetOrthographicSize(orthoSize);
+                    
+                    float orthoNear = camera.GetOrthographicNearClip();
+                    if (ImGui::DragFloat("Near", &orthoNear))
+                        camera.SetOrthographicNearClip(orthoNear);
+                    
+                    float orthoFar = camera.GetOrthographicFarClip();
+                    if (ImGui::DragFloat("Far", &orthoFar))
+                        camera.SetOrthographicFarClip(orthoFar);
+                 
+                    ImGui::Checkbox("Fixed Aspect Ratio", &cameraComponent.FixedAspectRatio);
+                    
                 }
                 
                 ImGui::TreePop();
             }
+        }
 
-            
+        if (entity.HasComponent<SpriteRendererComponent>())
+        {
+            if (ImGui::TreeNodeEx((void*)typeid(SpriteRendererComponent).hash_code(), 
+                                  ImGuiTreeNodeFlags_DefaultOpen, "SpriteRenderer"))
+            {
+                auto& src = entity.GetComponent<SpriteRendererComponent>();
+                ImGui::ColorEdit4("Color", Math::ValuePtr(src.Color));
+                ImGui::TreePop();
+            }
         }
     }
 

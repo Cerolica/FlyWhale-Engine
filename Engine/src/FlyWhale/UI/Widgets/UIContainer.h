@@ -7,7 +7,8 @@ namespace FlyWhale::UI
     class Container : public Widget
     {
     public:
-        Container(const std::string& name = "Container")
-            : Widget(name) {}
+        Container() = default;
+        Container(const std::string& name, Canvas* canvas)
+            : Widget(name, canvas) {}
     };
 }

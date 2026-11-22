@@ -1,209 +1,273 @@
 #include "fwpch.h"
 #include "UISplitContainer.h"
-
-#include "FlyWhale/Core/Input.h"
+#include "FlyWhale/UI/Systems/UILayoutSystems.h"
+#include "FlyWhale/UI/Core/UICanvas.h"
 #include "FlyWhale/Core/Application.h"
-
-#include "FlyWhale/Renderer/Renderer2D.h"
-
 
 namespace FlyWhale::UI
 {
 
-    void SplitContainer::OnUpdate(Timestep ts) 
+    SplitContainer::SplitContainer(const std::string& name, Canvas* canvas)
+        : Container(name, canvas)
     {
-        Widget::OnUpdate(ts);
+        AddComponent<UISplitContainerComponent>();
+        AddComponent<UIMinimumSizeSolverComponent>(UIMinimumSizeSolverComponent{ &LayoutSystem::CalculateSplitContainerMinimumSize });
+        AddComponent<UILayoutSolverComponent>(UILayoutSolverComponent{ &LayoutSystem::CalculateSplitContainerChildArea });
     }
 
-    void SplitContainer::OnRender() 
+    void SplitContainer::OnEvent(Event& e)
     {
-        Widget::OnRender();
+        Container::OnEvent(e);
 
-        // Draw divider(for some visual effect etc etc)
-        const Vector3 center = Vertical
-            ? Vector3
-            {
-                m_AbsolutePosition.x + m_Size.x * 0.5,
-                m_AbsolutePosition.y + GetSplitPosition(),
-                0.0f
-            } 
-            : Vector3
-            {
-                m_AbsolutePosition.x + GetSplitPosition(),
-                m_AbsolutePosition.y + m_Size.y * 0.5f,
-                0.0f
-            };
-        
-        const Vector2 size = Vertical
-            ? Vector2{ m_Size.x, m_GrabberThickness }
-            : Vector2{ m_GrabberThickness, m_Size.y };
-        
-        Renderer2D::DrawQuad(center, size, Vector4{ 0.22f, 0.22f, 0.22f, 1.0f });
-
-    }
-
-    void SplitContainer::OnEvent(Event& e) 
-    {
-        EventDispatcher dispatcher(e);
-
-        dispatcher.Dispatch<MouseButtonPressedEvent>([this](MouseButtonPressedEvent& e) 
+        if (e.IsInCategory(EventCategoryMouse))
         {
-            // Might add posx and posy for mouse button event(or not)
-            const Vector2 mousePos = { Input::GetMouseX(), Input::GetMouseY() };
-            if (e.GetMouseButton() == FW_MOUSE_BUTTON_LEFT && IsMouseOverGrabber(mousePos))
-            {
-                m_IsDragging = true;
-                return true; // Consume the event(very delicious!)
-            }
+            EventDispatcher dispatcher(e);
 
-            return false;
-        });
-
-        dispatcher.Dispatch<MouseButtonReleasedEvent>([this](MouseButtonReleasedEvent& e) 
-        {
-            if (e.GetMouseButton() == FW_MOUSE_BUTTON_LEFT)
+            dispatcher.Dispatch<MouseButtonPressedEvent>([this](MouseButtonPressedEvent& e) 
             {
-                m_IsDragging = false;
-                return true;
-            }
-            
-            return false;
-        });
-
-        dispatcher.Dispatch<MouseMovedEvent>([this](MouseMovedEvent& e) 
-        {
-            const Vector2 mousePos = { e.GetX(), e.GetY() };
-
-            if (IsMouseOverGrabber(mousePos))
-            {
-                Application::Get().GetWindow().SetCursor(
-                    Vertical ? CursorType::VResize : CursorType::HResize);
-            }
-            else
-            {
-                Application::Get().GetWindow().SetCursor(CursorType::Arrow);
-            }
-
-            if (m_IsDragging)
-            {
-                const float extent = Vertical? m_Size.y : m_Size.x;
-                if (extent > 0.0f)
+                // Might add posx and posy for mouse button event(or not)
+                const Vector2 mousePos = { Input::GetMouseX(), Input::GetMouseY() };
+                if (e.GetMouseButton() == FW_MOUSE_BUTTON_LEFT && IsMouseOverGrabber(mousePos))
                 {
-                    const float localPosition = Vertical ?
-                        e.GetY() - m_AbsolutePosition.y :
-                        e.GetX() - m_AbsolutePosition.x;
-                    
-                    SetSplitOffset(localPosition / extent);
+                    auto& scc = GetComponent<UISplitContainerComponent>();
+                    scc.IsDragging = scc.Resizeable;
+
+                    m_Canvas->SetCapturedWidget(GetEntity());
+
+                    return true; // Consume the event(very delicious!)
                 }
-                MarkLayoutDirty();
-                return true;
-            }
 
-            return false;
-        });
+                return false;
+            });
 
-        if (!e.Handled)
-            Widget::OnEvent(e);
+            dispatcher.Dispatch<MouseButtonReleasedEvent>([this](MouseButtonReleasedEvent& e) 
+            {
+                auto& scc = GetComponent<UISplitContainerComponent>();
+
+                if (e.GetMouseButton() == FW_MOUSE_BUTTON_LEFT && scc.IsDragging)
+                {
+                    auto& scc = GetComponent<UISplitContainerComponent>();
+                    scc.IsDragging = false;
+
+                    m_Canvas->ReleaseCapturedWidget();
+
+                    return true;
+                }
+                
+                return false;
+            });
+
+            dispatcher.Dispatch<MouseMovedEvent>([this](MouseMovedEvent& e) 
+            {
+                auto& scc = GetComponent<UISplitContainerComponent>();
+                auto& transform = GetComponent<UITransformComponent>();
+                auto& boundingBox = transform.GlobalBoundingBox;
+                const Vector2 mousePos = { e.GetX(), e.GetY() };
+                
+                if (scc.IsDragging && scc.Resizeable)
+                {
+                    const float extent = scc.Vertical? transform.Size.y : transform.Size.x;
+                    if (extent > 0.0f)
+                    {
+                        const float localPosition = scc.Vertical ?
+                            e.GetY() - boundingBox.min.y :
+                            e.GetX() - boundingBox.min.x;
+                        
+                        SetSplitOffset(localPosition / extent);
+                    }
+                    return true;
+                }
+
+                return false;
+            });
+        }
     }
 
-    void SplitContainer::UpdateLayout(const Rect& parentRect)
+    CursorType SplitContainer::GetCursorStyle(const Vector2& mousePos) const
     {
-        Widget::UpdateLayout(parentRect);
-    }
+        
 
-    Rect SplitContainer::GetChildLayoutArea(size_t childIndex) const 
-    {
-        // Currently only support having 2 children(average family plan in Vietnam)
-        if (childIndex > 1) return m_Rect;
-
-        const float extent = Vertical ? m_Size.y : m_Size.x;
-        const float grabber = std::min(m_GrabberThickness, extent);
-        const float splitPosition = GetSplitPosition();
-
-        if (!Vertical)
+        auto& scc = GetComponent<UISplitContainerComponent>();
+        
+        if (!scc.Resizeable) 
+            return CursorType::Arrow;
+        // If we are actively dragging OR hovering the grabber, we want the resize cursor.
+        if (scc.IsDragging || IsMouseOverGrabber(mousePos))
         {
-            const float dividerX = m_Rect.min.x + splitPosition;
-
-            if (childIndex == 0)
-            {
-                return { m_Rect.min, { dividerX - grabber * 0.5f, m_Rect.max.y } };
-            }
-            else
-            {
-                return { { dividerX + grabber * 0.5f, m_Rect.min.y }, m_Rect.max };
-            }
+            return scc.Vertical ? CursorType::VResize : CursorType::HResize;
         }
-        else
-        {
-            const float dividerY = m_Rect.min.y + splitPosition;
 
-            if (childIndex == 0)
-            {
-                return { m_Rect.min, { m_Rect.max.x, dividerY - grabber * 0.5f } };
-            }
-            else
-            {
-                return { { m_Rect.min.x, dividerY + grabber * 0.5f }, m_Rect.max };
-            }
-        }
+        return CursorType::Arrow;
     }
 
     float SplitContainer::GetSplitPosition() const
     {
-        const float extent = Vertical ? m_Size.y : m_Size.x;
+        auto& scc = GetComponent<UISplitContainerComponent>();
+        auto& transform = GetComponent<UITransformComponent>();
+
+        const float extent = scc.Vertical ? transform.Size.y : transform.Size.x;
         if (extent <= 0.0f) return 0.0f;
         
-        const float grabber = std::min(m_GrabberThickness, extent);
+        const float grabber = std::min(scc.GrabberThickness, extent);
         const float paneSpace = std::max(0.0f, extent - grabber);
 
         float firstMinimum = 0.0f;
         float secondMinimum = 0.0f;
 
-        if (m_MinimumMode == MinimumMode::Ratio)
+        if (scc.MinMode == MinimumMode::Ratio)
         {
             // The minimum shrink with the available window size.
-            firstMinimum = m_FirstMinimum * paneSpace;
-            secondMinimum = m_SecondMinimum * paneSpace;
+            firstMinimum = scc.FirstMinimum * paneSpace;
+            secondMinimum = scc.SecondMinimum * paneSpace;
         }
         else
         {
             // Preserve the requested pixel ratio when there isn't enough room
             // for both. At normal sizes, scale is 1 and these remain pixel minima.
-            const float requestedTotal = m_FirstMinimum + m_SecondMinimum;
+            const float requestedTotal = scc.FirstMinimum + scc.SecondMinimum;
             const float scale = requestedTotal > paneSpace && requestedTotal > 0.0f
                 ? paneSpace / requestedTotal
                 : 1.0f;
 
-            firstMinimum = m_FirstMinimum * scale;
-            secondMinimum = m_SecondMinimum * scale;
+            firstMinimum = scc.FirstMinimum * scale;
+            secondMinimum = scc.SecondMinimum * scale;
         }
 
         const float minCenter = firstMinimum + grabber * 0.5f;
         const float maxCenter = extent - secondMinimum - grabber * 0.5f;
 
         // Nothing too complicated if you know what I mean(idk what I mean)
-        return std::clamp(extent * m_SplitOffset, minCenter, std::max(minCenter, maxCenter));
+        return std::clamp(extent * scc.SplitOffset, minCenter, std::max(minCenter, maxCenter));
     }
-    
+
     bool SplitContainer::IsMouseOverGrabber(const Vector2& mousePos) const
     {
+        auto& scc = GetComponent<UISplitContainerComponent>();
+        auto& boundingBox = GetComponent<UITransformComponent>().GlobalBoundingBox;
+
         const float splitPosition = GetSplitPosition();
 
-        if (!Vertical)
+        if (!scc.Vertical)
         {
-            const float dividerX = m_AbsolutePosition.x + splitPosition;
-            return mousePos.x >= dividerX - (m_GrabberThickness / 2.0f) &&
-                   mousePos.x <= dividerX + (m_GrabberThickness / 2.0f) &&
-                   mousePos.y >= m_AbsolutePosition.y &&
-                   mousePos.y <= m_AbsolutePosition.y + m_Size.y;
+            const float dividerX = boundingBox.min.x + splitPosition;
+            return mousePos.x >= dividerX - (scc.GrabberThickness / 2.0f) &&
+                   mousePos.x <= dividerX + (scc.GrabberThickness / 2.0f) &&
+                   mousePos.y >= boundingBox.min.y &&
+                   mousePos.y <= boundingBox.max.y;
         }
         else
         {
-            const float dividerY = m_AbsolutePosition.y + splitPosition;
-            return mousePos.y >= dividerY - (m_GrabberThickness / 2.0f) &&
-                   mousePos.y <= dividerY + (m_GrabberThickness / 2.0f) &&
-                   mousePos.x >= m_AbsolutePosition.x &&
-                   mousePos.x <= m_AbsolutePosition.x + m_Size.x;
+            const float dividerY = boundingBox.min.y + splitPosition;
+            return mousePos.y >= dividerY - (scc.GrabberThickness / 2.0f) &&
+                   mousePos.y <= dividerY + (scc.GrabberThickness / 2.0f) &&
+                   mousePos.x >= boundingBox.min.x &&
+                   mousePos.x <= boundingBox.max.x;
         }
     }
+
+    bool SplitContainer::IsResizeable()
+    {
+        auto& scc = GetComponent<UISplitContainerComponent>();
+        return scc.Resizeable;
+    }
+
+    SplitContainer* SplitContainer::SetResizeable(bool isResizable)
+    {
+        auto& scc = GetComponent<UISplitContainerComponent>();
+        scc.Resizeable = isResizable;
+
+        MarkLayoutDirty();
+        return this;
+    }
+
+
+    bool SplitContainer::IsVertical()
+    {
+        auto& scc = GetComponent<UISplitContainerComponent>();
+        return scc.Vertical;
+    }
+
+    SplitContainer* SplitContainer::SetVertical(bool isVertical)
+    {
+        auto& scc = GetComponent<UISplitContainerComponent>();
+        scc.Vertical = isVertical;
+
+        MarkLayoutDirty();
+        return this;
+    }
+
+    SplitContainer* SplitContainer::SetSplitOffset(float offset)
+    {
+        auto& scc = GetComponent<UISplitContainerComponent>();
+        scc.SplitOffset = std::clamp(offset, 0.0f, 1.0f);
+        
+        MarkLayoutDirty();
+        return this;
+    }
+    
+    float SplitContainer::GetSplitOffset() const
+    {
+        auto& scc = GetComponent<UISplitContainerComponent>();
+        return scc.SplitOffset;
+    }
+
+    float SplitContainer::GetGrabberThickness() const
+    {
+        auto& scc = GetComponent<UISplitContainerComponent>();
+        return scc.GrabberThickness;
+    }
+
+    SplitContainer* SplitContainer::SetGrabberThickness(float grabberThickness)
+    {
+        auto& scc = GetComponent<UISplitContainerComponent>();
+        scc.GrabberThickness = grabberThickness;
+
+        MarkLayoutDirty();
+        return this;
+    }
+    
+    SplitContainer* SplitContainer::SetMinimumPaneSizes(float first, float second)
+    {
+        auto& scc = GetComponent<UISplitContainerComponent>();
+        
+        scc.MinMode = MinimumMode::Pixels;
+        scc.FirstMinimum = std::max(0.0f, first);
+        scc.SecondMinimum = std::max(0.0f, second);
+
+        MarkLayoutDirty();
+        return this;
+    }
+    
+    bool SplitContainer::SetMinimumPaneRatios(float first, float second)
+    {
+        if (!std::isfinite(first) || !std::isfinite(second) ||
+            first < 0.0f || second < 0.0f ||
+            first > 1.0f || second > 1.0f ||
+            first + second > 1.0f)
+        {
+            return false;
+        }
+        auto& scc = GetComponent<UISplitContainerComponent>();
+
+        scc.MinMode = MinimumMode::Ratio;
+        scc.FirstMinimum = first;
+        scc.SecondMinimum = second;
+
+        MarkLayoutDirty();
+        return true;
+    }
+
+    float SplitContainer::GetFirstMinimumPaneSize() const
+    {
+        auto& scc = GetComponent<UISplitContainerComponent>();
+        return scc.FirstMinimum;
+    }
+
+    float SplitContainer::GetSecondMinimumPaneSize() const
+    {
+        auto& scc = GetComponent<UISplitContainerComponent>();
+        return scc.SecondMinimum;
+    }
+
+    
 }

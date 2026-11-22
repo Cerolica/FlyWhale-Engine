@@ -1,16 +1,29 @@
 #include "fwpch.h"
 #include "UIPanel.h"
+#include "FlyWhale/UI/Systems/UIRenderSystems.h"
 
 namespace FlyWhale::UI
 {
 
-    void Panel::OnRender()
+    Panel::Panel(const std::string& name, Canvas* canvas, 
+                 const Vector4& color) 
+        : Widget(name, canvas)
     {
+        AddComponent<UIPanelComponent>(color);
+        AddComponent<UIRenderDelegateComponent>(UIRenderDelegateComponent{ &RenderSystem::DrawPanel });
+    }
 
-        //FW_CORE_WARN("Draw Position(Center): {0}, {1}", m_AbsolutePosition.x + m_Size.x / 2.0f, m_AbsolutePosition.y + m_Size.y / 2.0f);
-        Renderer2D::DrawQuad({ m_AbsolutePosition.x + m_Size.x / 2.0f, m_AbsolutePosition.y + m_Size.y / 2.0f, 0.0f }, m_Size, m_Color);
+    const Vector4& Panel::GetColor() const
+    {
+        auto& cc = GetComponent<UIPanelComponent>();
+        return cc.Color;
+    }
 
-        // Draw children on top
-        Widget::OnRender();
+    Panel* Panel::SetColor(const Vector4& color)
+    {
+        auto& cc = GetComponent<UIPanelComponent>();
+        cc.Color = color;
+
+        return this;
     }
 }

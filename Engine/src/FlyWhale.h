@@ -20,28 +20,14 @@
 // Custom UI system
 // ----------------
 #include "FlyWhale/UI/Core/UIWidget.h"
-
 #include "FlyWhale/UI/Core/UICanvas.h"
 #include "FlyWhale/UI/Layout/UIAnchor.h"
-#include "FlyWhale/UI/Widgets/UIButton.h"
-
+#include "FlyWhale/UI/Systems/UILayoutSystems.h"
+#include "FlyWhale/UI/Systems/UIRenderSystems.h"
 #include "FlyWhale/UI/Widgets/UIContainer.h"
-#include "FlyWhale/UI/Widgets/UISplitContainer.h"
-#include "FlyWhale/UI/Widgets/UIHSplitContainer.h"
-#include "FlyWhale/UI/Widgets/UIVSplitContainer.h"
-#include "FlyWhale/UI/Widgets/UILabel.h"
 #include "FlyWhale/UI/Widgets/UIPanel.h"
+#include "FlyWhale/UI/Widgets/UISplitContainer.h"
 #include "FlyWhale/UI/Widgets/UIViewport.h"
-
-#include "FlyWhale/UI2/Core/UIWidget.h"
-#include "FlyWhale/UI2/Core/UICanvas.h"
-#include "FlyWhale/UI2/Layout/UIAnchor.h"
-#include "FlyWhale/UI2/Systems/UILayoutSystems.h"
-#include "FlyWhale/UI2/Systems/UIRenderSystems.h"
-#include "FlyWhale/UI2/Widgets/UIContainer.h"
-#include "FlyWhale/UI2/Widgets/UIPanel.h"
-#include "FlyWhale/UI2/Widgets/UISplitContainer.h"
-#include "FlyWhale/UI2/Widgets/UIViewport.h"
 
 #include "FlyWhale/ImGui/ImGuiLayer.h"
 #include "FlyWhale/Math/Math.h"

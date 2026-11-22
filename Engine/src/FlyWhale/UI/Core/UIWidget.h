@@ -1,151 +1,159 @@
 #pragma once
 
-#include "FlyWhale/Core/Timestep.h"
+#include "FlyWhale/Core/Core.h"
+#include "FlyWhale/Core/Input.h"
+#include "FlyWhale/Core/CursorType.h"
 #include "FlyWhale/Events/Event.h"
-#include "FlyWhale/Math/Math.h"
+#include "FlyWhale/Events/MouseEvent.h"
 
-#include "FlyWhale/UI/Layout/UIAnchor.h"
+#include "UIComponents.h"
 
 namespace FlyWhale::UI
 {
 
-    struct Rect
-    {
-        Vector2 min;
-        Vector2 max;
 
-        Vector2 Size() const { return max - min; };
-        float SizeX() const { return max.x - min.x; };
-        float SizeY() const { return max.y - min.y; };
-    };
+    class Canvas;
 
     class Widget
     {
     public:
         Widget() = default;
-        Widget(const std::string& name)
-            : m_Name(name) {}
-        virtual ~Widget() = default;
+        Widget(const std::string& name, Canvas* canvas);
+
+        virtual ~Widget();
+
+        Widget(const Widget&) = delete;
 
         void AddChild(Ref<Widget> child);
 
-        template<typename T, typename... Args>
-        T* AddchildT(Args&&... args)
-        {
-            Ref<T> child = CreateRef<T>(std::forward<Args>(args)...);
-            AddChild(child);
-            return child.get();
-        }
-
-        // Core loop
-        virtual void OnUpdate(Timestep ts);
-        virtual void OnRender();
         virtual void OnEvent(Event& e);
 
+        const std::string& GetName() const;
+        Widget* SetName(const std::string& name);
 
-        // Getter/Setter
-        // -------------
-
-        const std::string& GetName() const { return m_Name; }
-        Widget* SetName(const std::string& name) { m_Name = name; return this; }
-
-        const AnchorPreset GetAnchor() const { return m_AnchorPreset; }
-        Widget* SetAnchor(AnchorPreset preset);
-        
-        Widget* SetAnchorPoint(const AnchorPoint& point);
-
-        const Rect& GetRect() const { return m_Rect; }
-        void SetRect(const Rect& rect) { m_Rect = rect; }
-        void SetRectMax(const Vector2& max) { m_Rect.max = max; }
-        void SetRectMin(const Vector2& min) { m_Rect.min = min; }
-
-        const Vector2& GetPosition() const { return m_Position; }
-        void SetPosition(const Vector2& position)
-        {
-            m_Position = position;
-            
-            MarkTransformDirty();
-        }
-
-        const Vector2& GetSize() const {  return m_Size; }
-        void SetSize(const Vector2& size) { m_Size = size; MarkLayoutDirty(); }
-        void SetSizeX(float x) { SetSize({ x, m_Size.y }); }
-        void SetSizeY(float y) { SetSize({ m_Size.x, y }); }
-
-        const Vector2& GetAbsolutePosition() const { return m_AbsolutePosition; }
-
-        const Vector2& GetMiniumSize() const { return m_MiniumSize; }
-        const float GetMiniumSizeX() const { return m_MiniumSize.x; }
-        const float GetMiniumSizeY() const { return m_MiniumSize.y; }
-        Widget* SetMiniumSize(const Vector2& size) { m_MiniumSize = size; MarkLayoutDirty(); return this; }
-        Widget* SetMiniumSizeX(float sizeX) { m_MiniumSize.x = sizeX; MarkLayoutDirty(); return this; }
-        Widget* SetMiniumSizeY(float sizeY) { m_MiniumSize.y = sizeY; MarkLayoutDirty(); return this; }
-
-
-    protected:
-        // Helper for Hit-Testing
-        bool IsPointInside(const Vector2& point) const;
-        void CalculateAnchorOffset();
-
-        // Recalculates AbsolutePosition based on Parent's AbsolutePosition
-        virtual void UpdateLayout(const Rect& parentRect);
-        virtual void UpdateTransform(const Matrix4& parentTransform);
-
-        virtual Rect GetChildLayoutArea(size_t childIndex) const
-        {
-            (void)childIndex;
-            return m_Rect;
-        }
-
-        void MarkLayoutDirtyLocal()
-        {
-            m_LayoutDirty = true;
-            m_TransformDirty = true;
-        }
-
-        void MarkLayoutDirty()
-        {
-            MarkLayoutDirtyLocal();
-            if (m_Parent) m_Parent->MarkLayoutDirty();
-        }
-
-        void MarkTransformDirtyLocal()
-        {
-            m_TransformDirty = true;
-        }
-
-        void MarkTransformDirty()
-        {
-            MarkTransformDirtyLocal();
-            if (m_Parent) m_Parent->MarkTransformDirty();
-        }
-    private:
-        void ProcessUpdate(const Rect& parentRect, const Matrix4& parentTransform);
-
-    protected:
-        std::string m_Name = "";  
-        
         // Layout
         // ------
-        bool m_LayoutDirty = true;
-        bool m_TransformDirty = true;
+        
+        const Vector2& GetCustomMinimumSize() const;
+        const float GetCustomMinimumSizeX() const;
+        const float GetCustomMinimumSizeY() const;
+        Widget* SetCustomMinimumSize(const Vector2& size);
+        Widget* SetCustomMinimumSizeX(float sizeX);
+        Widget* SetCustomMinimumSizeY(float sizeY);
 
-        Vector2 m_MiniumSize = { 0.0f, 0.0f };
+        const Vector2& GetCustomMaximumSize() const;
+        const float GetCustomMaximumSizeX() const;
+        const float GetCustomMaximumSizeY() const;
+        Widget* SetCustomMaximumSize(const Vector2& size);
+        Widget* SetCustomMaximumSizeX(float sizeX);
+        Widget* SetCustomMaximumSizeY(float sizeY);
 
-        AnchorPreset m_AnchorPreset = AnchorPreset::BottomLeft;
-        AnchorPoint m_AnchorPoint = { 0.0f, 0.0f, 0.0f, 0.0f};
-        AnchorOffset m_AnchorOffset = { 0, 0, 0, 0};
+        const AnchorPreset GetAnchor() const;
+        Widget* SetAnchor(AnchorPreset preset);
+        
+        const AnchorPoint GetAnchorPoint() const;
+        Widget* SetAnchorPoint(const AnchorPoint& point);
 
-        Rect m_Rect{ {0.0f, 0.0f}, {0.0f, 0.0f} };
+        //const Rect& GetRect() const;
+        //Widget* SetRect(const Rect& rect);
+        //Widget* SetRectMax(const Vector2& max);
+        //Widget* SetRectMin(const Vector2& min);
 
-        Vector2 m_Position = { 0.0f, 0.0f };
-        Vector2 m_AbsolutePosition = { 0.0f, 0.0f }; // Screen coordinates
+        // Transform
+        // ---------
 
-        Vector2 m_Size = { 0.0f, 0.0f };
+        const Vector2& GetSize() const;
+        const float GetSizeX() const;
+        const float GetSizeY() const;
+        Widget* SetSize(const Vector2& size);
+        Widget* SetSizeX(float x);
+        Widget* SetSizeY(float y);
 
-        std::vector<Ref<Widget>> m_Children;
+        const Vector2& GetPosition() const;
+        const float GetPositionX() const;
+        const float GetPositionY() const;
+        Widget* SetPosition(const Vector2& position);
+        Widget* SetPositionX(float x);
+        Widget* SetPositionY(float y);
+
+        const float GetRotation() const;
+        Widget* SetRotation(float rotation);
+
+        const Vector2& GetScale() const;
+        Widget* SetScale(const Vector2& scale);
+
+        const Vector2& GetGlobalPosition() const;
+        // Idk I don't want to do this
+        //Widget* SetGlobalPosition(const Vector2& position) const;
+
+        void MarkLayoutDirty(bool minimumSizeChanged = false);
+        void MarkTransformDirty();
+
+        entt::entity GetEntity() const { return m_Entity; }
+        virtual CursorType GetCursorStyle(const Vector2& mousePos) const { return CursorType::Arrow; }
+
+        operator bool() const { return m_Entity != entt::null; }
+        operator uint32_t() const { return (uint32_t)m_Entity; }
+        operator entt::entity() const { return m_Entity; }
+        bool operator==(const Widget& other) const 
+        { 
+            return m_Entity == other.m_Entity 
+                 & m_Canvas == other.m_Canvas;
+        }
+
+        bool operator!=(const Widget& other) const
+        {
+            return !(*this == other);
+        }
+    protected:
+        entt::entity m_Entity = entt::null;
+        Canvas* m_Canvas = nullptr;
+
         Widget* m_Parent = nullptr;
+        std::vector<Ref<Widget>> m_Children;
 
         friend class Canvas;
+    private:
+        entt::registry& Registry() const;
+    protected:
+        bool IsPointInside(const Vector2& point) const;
+    protected:
+        const Vector2& GetParentSize() const;
+        void UpdateAnchorOffsets();
+
+        template<typename T, typename... Args>
+        T& AddComponent(Args&&... args)
+        {
+            return Registry().emplace<T>(m_Entity, std::forward<Args>(args)...);
+        }
+
+        template<typename T>
+        T& GetComponent()
+        {
+            return Registry().get<T>(m_Entity);
+        }
+
+        template<typename T>
+        T& GetComponent() const
+        {
+            return Registry().get<T>(m_Entity);
+        }
+
+        template<typename T>
+        bool HasComponent() const
+        {
+            return Registry().all_of<T>(m_Entity);
+        }
+
+        template<typename T>
+        void RemoveComponent()
+        {
+            FW_CORE_ASSERT(HasComponent<T>(), "Entity does not have component!");
+
+            Registry().remove<T>(m_Entity);
+        }
+
+    
     };
+    
 }

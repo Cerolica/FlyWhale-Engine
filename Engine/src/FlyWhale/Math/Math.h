@@ -99,6 +99,11 @@ namespace FlyWhale
             return glm::lookAt(eye, center, up);
         }
 
+        inline Matrix4 Perspective(float verticalFov, float aspectRatio, float zNear, float zFar)
+        {
+            return glm::perspective(verticalFov, aspectRatio, zNear, zFar);
+        }
+
         inline Matrix4 Orthographic(float left, float right, float bottom, float top) {
             return glm::ortho(left, right, bottom, top, -1.0f, 1.0f);
         }

@@ -19,15 +19,25 @@ namespace FlyWhale
 
     struct TransformComponent
     {
-        Matrix4 Transform{ 1.0f };
+        Vector3 Translation = { 0.0f, 0.0f, 0.0f };
+        Vector3 Rotation = { 0.0f, 0.0f, 0.0f };
+        Vector3 Scale = { 1.0f, 1.0f, 1.0f };
 
         TransformComponent() = default;
         TransformComponent(const TransformComponent&) = default;
-        TransformComponent(const Matrix4& transform)
-            : Transform(transform) {}
+        TransformComponent(const Vector3& translation)
+            : Translation(translation) {}
 
-        operator Matrix4& () { return Transform; }
-        operator const Matrix4& () const { return Transform; }
+        Matrix4 GetTransform() const
+        {   
+            Matrix4 rotation = Math::Rotate(Matrix4(1.0f), Rotation.x, { 1, 0, 0 })
+                             * Math::Rotate(Matrix4(1.0f), Rotation.y, { 0, 1, 0 })
+                             * Math::Rotate(Matrix4(1.0f), Rotation.z, { 0, 0, 1 });
+
+            return Math::Translate(glm::mat4(1.0f), Translation)
+                 * rotation
+                 * Math::Scale(Matrix4(1.0f), Scale);
+        }
     };
 
     struct SpriteRendererComponent
