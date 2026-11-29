@@ -10,7 +10,7 @@ namespace FlyWhale
     class OpenGLShader : public Shader
     {
     public:
-        OpenGLShader(const std::string& filepath);
+        OpenGLShader(const std::string& virutalPath);
         OpenGLShader(const std::string& name, const std::string& vertexSrc, const std::string& fragmentSrc);
         virtual ~OpenGLShader();
 
@@ -51,7 +51,7 @@ namespace FlyWhale
         uint32_t m_RendererID;
         std::string m_Name;
 
-        std::string m_FilePath;
+        std::string m_VirutalFilePath;
 
         std::unordered_map<std::string, ShaderBuffer> m_Buffers;
         std::unordered_map<std::string, ShaderResourceDeclaration> m_Resources;

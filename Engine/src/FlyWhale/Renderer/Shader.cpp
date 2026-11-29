@@ -44,9 +44,9 @@ namespace FlyWhale
         Add(name, shader);
     }
 
-    Ref<Shader> ShaderLibrary::Load(const std::string& filepath)
+    Ref<Shader> ShaderLibrary::Load(const std::string& virutalPath)
     {
-        auto shader = Shader::Create(filepath);
+        auto shader = Shader::Create(virutalPath);
         Add(shader);
         return shader;
     }

@@ -83,11 +83,11 @@ namespace FlyWhale::UI
             if (transform.GlobalClipRect.min != previousClip.min || 
                 transform.GlobalClipRect.max != previousClip.max)
             {
+                RendererUI::Flush();
                 int glX = (int)transform.GlobalClipRect.min.x;
-                int glHeight = (int)(transform.GlobalClipRect.max.y - transform.GlobalClipRect.min.y);
                 int glY = (int)transform.GlobalClipRect.min.y;
                 int glWidth = (int)(transform.GlobalClipRect.max.x - transform.GlobalClipRect.min.x);
-                
+                int glHeight = (int)(transform.GlobalClipRect.max.y - transform.GlobalClipRect.min.y);
                 commandBuffer->SetScissor(glX, glY, glWidth, glHeight);
                 previousClip = transform.GlobalClipRect;
             }

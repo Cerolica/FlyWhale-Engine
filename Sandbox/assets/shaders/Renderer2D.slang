@@ -3,10 +3,10 @@ struct CameraData
     float4x4 u_ViewProjection;
 };
 
-[[vk::binding(0, 0)]]
+[[vk::binding(0, 0)]] [[gl::binding(0)]]
 ConstantBuffer<CameraData> Camera;
 
-[[vk::binding(0, 2)]]
+[[vk::binding(0, 2)]] [[gl::binding(0)]]
 Sampler2D u_Textures[32];
 
 struct VertexInput

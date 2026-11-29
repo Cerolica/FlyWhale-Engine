@@ -204,30 +204,33 @@ namespace FlyWhale
         return 0;
     }
 
-    OpenGLShader::OpenGLShader(const std::string& filepath)
-        : m_FilePath(filepath)
+    OpenGLShader::OpenGLShader(const std::string& virutalPath)
+        : m_VirutalFilePath(virutalPath)
     {
         FW_PROFILE_FUNCTION();
 
         // assets/shaders/Texture.glsl
-        std::filesystem::path path = filepath;
+        std::filesystem::path path = virutalPath;
         m_Name = path.stem().string(); // Returns the file's name stripped of the extension.
 
         std::unordered_map<GLenum, std::string> shaderSources;
+        ShaderReflectionData slangReflection;
+        bool hasSlangReflection = false;
 
         if (path.extension() == ".slang")
         {
             ShaderCompileOptions options;
             options.Target = ShaderTarget::GLSL_450;
 
-            auto result = ShaderCompiler::CompileFromFile(filepath, options);
-            FW_CORE_ASSERT(result.Success, "Slang shader compilation failed for: " + filepath);
-            m_Buffers = result.Reflection.Buffers;
-            m_Resources = result.Reflection.Resources;
+            auto result = ShaderCompiler::CompileFromFile(virutalPath, options);
+            FW_CORE_ASSERT(result.Success, "Slang shader compilation failed for: " + virutalPath);
+            slangReflection = std::move(result.Reflection);
+            hasSlangReflection = true;
+
             for (const auto& [stage, compiled] : result.Stages)
             {
                 FW_CORE_TRACE("=== Compiled Slang ({0}) [Stage {1}] ===\n{2}",
-                    filepath, static_cast<uint32_t>(stage), compiled.GLSLSource);
+                    virutalPath, static_cast<uint32_t>(stage), compiled.GLSLSource);
                     
                 if (stage == ShaderStage::Vertex)
                     shaderSources[GL_VERTEX_SHADER] = compiled.GLSLSource;
@@ -240,12 +243,44 @@ namespace FlyWhale
         else
         {
             // Legacy #type vertex / #type fragment GLSL path
-            std::string source = ReadFile(filepath);
+            std::string source = ReadFile(virutalPath);
             shaderSources = PreProcess(source);
         }
 
         Compile(shaderSources);
         
+        // Reconcile Slang's unmangled names with the binding slots discovered by OpenGL Reflect()
+        if (hasSlangReflection)
+        {
+            for (const auto& [slangName, slangRes] : slangReflection.Resources)
+            {
+                auto it = m_Resources.find(slangName);
+                if (it == m_Resources.end())
+                    it = m_Resources.find(slangName + "_0");
+
+                if (it != m_Resources.end())
+                {
+                    ShaderResourceDeclaration merged = slangRes;
+                    merged.Binding = it->second.Binding;
+                    merged.Count   = it->second.Count;
+                    m_Resources[slangName] = merged;
+                }
+            }
+
+            for (const auto& [slangBufName, slangBuf] : slangReflection.Buffers)
+            {
+                auto it = m_Buffers.find(slangBufName);
+                if (it == m_Buffers.end())
+                    it = m_Buffers.find(slangBufName + "_0");
+
+                if (it != m_Buffers.end())
+                {
+                    ShaderBuffer merged = slangBuf;
+                    merged.Binding = it->second.Binding;
+                    m_Buffers[slangBufName] = merged;
+                }
+            }
+        }
     }
     
     OpenGLShader::OpenGLShader(const std::string& name, const std::string& vertexSrc, const std::string& fragmentSrc)

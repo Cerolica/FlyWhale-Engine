@@ -30,7 +30,7 @@ namespace FlyWhale
         virtual const std::unordered_map<std::string, ShaderBuffer>& GetShaderBuffers() const = 0;
         virtual const std::unordered_map<std::string, ShaderResourceDeclaration>& GetResources() const = 0;
 
-        static Ref<Shader> Create(const std::string& filepath);
+        static Ref<Shader> Create(const std::string& virutalPath);
         static Ref<Shader> Create(const std::string& name, const std::string& vertexSrc, const std::string& fragmentSrc);
     };
 
