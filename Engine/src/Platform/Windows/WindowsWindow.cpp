@@ -190,7 +190,6 @@ namespace FlyWhale
         FW_PROFILE_FUNCTION();
 
         glfwPollEvents();
-        m_Context->SwapBuffers();
     }
 
     void WindowsWindow::SetSizeLimits(int minWidth, int minHeight, int maxWidth, int maxHeight)
@@ -208,10 +207,9 @@ namespace FlyWhale
     {
         FW_PROFILE_FUNCTION();
 
-        if (enabled) { glfwSwapInterval(1); }
-        else         { glfwSwapInterval(0); }
-
         m_Data.VSync = enabled;
+        
+        glfwSwapInterval(enabled ? 1 : 0);
     }
 
     bool WindowsWindow::IsVSync() const

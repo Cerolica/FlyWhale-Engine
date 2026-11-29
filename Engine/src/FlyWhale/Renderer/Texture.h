@@ -1,13 +1,15 @@
 #pragma once
 
 #include "FlyWhale/Core/Core.h"
+#include "FlyWhale/Asset/Asset.h"
 
 namespace FlyWhale
 {
 
-    class Texture
+    class Texture : public Asset
     {
     public:
+
         virtual ~Texture() = default;
 
         virtual uint32_t GetWidth() const = 0;
@@ -23,6 +25,9 @@ namespace FlyWhale
     class Texture2D : public Texture
     {
     public:
+        static AssetType GetStaticType() { return AssetType::Texture2D; }
+        virtual AssetType GetType() const override { return GetStaticType(); }
+
         static Ref<Texture2D> Create(uint32_t width, uint32_t height);
         static Ref<Texture2D> Create(const std::string& path);
 

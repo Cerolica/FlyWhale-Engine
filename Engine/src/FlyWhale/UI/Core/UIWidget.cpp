@@ -305,8 +305,14 @@ namespace FlyWhale::UI
             return Registry().get<UITransformComponent>(hierarchy.Parent).Size;
         }
         // If no parent, the canvas is the parent
-        if (!m_Canvas) return { 0.0f, 0.0f };
-        return { (float)m_Canvas->GetCanvasWidth(), (float)m_Canvas->GetCanvasHeight() };
+        static Vector2 fallbackSize = { 0.0f, 0.0f };
+        if (!m_Canvas)
+        {
+            fallbackSize = { 0.0f, 0.0f };
+            return fallbackSize;
+        }
+        fallbackSize = { (float)m_Canvas->GetCanvasWidth(), (float)m_Canvas->GetCanvasHeight() };
+        return fallbackSize;
     }
 
     const Vector2& Widget::GetPosition() const
@@ -413,8 +419,8 @@ namespace FlyWhale::UI
 
     void Widget::MarkTransformDirty()
     {
-        if (m_Canvas)
-            m_Canvas->QueueTransformUpdate(m_Entity);
+        auto& transform = GetComponent<UITransformComponent>();
+        transform.TransformDirty = true;
     }
 
 }

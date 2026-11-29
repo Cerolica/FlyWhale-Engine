@@ -49,6 +49,13 @@ namespace FlyWhale
         fbSpec.Height = 720;
         m_Framebuffer = Framebuffer::Create(fbSpec);
 
+        RenderPassSpecification scenePassSpec;
+        scenePassSpec.TargetFramebuffer = m_Framebuffer;
+        scenePassSpec.ColorLoadOp       = AttachmentLoadOp::Clear;
+        scenePassSpec.ClearColor        = { 0.1f, 0.1f, 0.1f, 1.0f };
+        scenePassSpec.DepthLoadOp       = AttachmentLoadOp::Clear;
+        m_SceneRenderPass = RenderPass::Create(scenePassSpec);
+
         auto& window = Application::Get().GetWindow();
         window.SetCursor(CursorType::Hand);
 
@@ -139,19 +146,28 @@ namespace FlyWhale
             m_ActiveScene->OnViewportResize((uint32_t)m_ViewportSize.x, (uint32_t)m_ViewportSize.y);
         }
 
-        m_Framebuffer->Bind();
-
-        RenderCommand::SetClearColor({ 0.1f, 0.1f, 0.1f, 1 });
-        RenderCommand::Clear();
-
         // Update scene
-        m_ActiveScene->OnUpdate(ts);
-
-        m_Framebuffer->Unbind();
-        
+        m_ActiveScene->OnUpdate(ts);        
     }
 
-    void EditorLayer::OnRenderUI()
+    void EditorLayer::OnRender(const Ref<RenderCommandBuffer>& commandBuffer)
+    {
+        FW_PROFILE_FUNCTION();
+
+        Renderer2D::ResetStats();
+
+        const auto& fbSpec = m_Framebuffer->GetSpecification();
+
+        commandBuffer->BeginRenderPass(m_SceneRenderPass);
+        commandBuffer->SetViewport(0, 0, fbSpec.Width, fbSpec.Height);
+
+        // Scene submits draw calls into commandBuffer via Renderer2D
+        m_ActiveScene->OnRender(commandBuffer);
+
+        commandBuffer->EndRenderPass();
+    }
+
+    void EditorLayer::OnRenderUI(const Ref<RenderCommandBuffer>& commandBuffer)
     {
         FW_PROFILE_FUNCTION();
 

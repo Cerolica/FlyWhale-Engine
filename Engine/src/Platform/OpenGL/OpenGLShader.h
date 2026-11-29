@@ -29,6 +29,9 @@ namespace FlyWhale
 
         virtual const std::string& GetName() const override { return m_Name; }
 
+        virtual const std::unordered_map<std::string, ShaderBuffer>& GetShaderBuffers() const override { return m_Buffers; }
+        virtual const std::unordered_map<std::string, ShaderResourceDeclaration>& GetResources() const override { return m_Resources; }
+
         void UploadUniformInt(const std::string& name, int value);
         void UploadUniformIntArray(const std::string& name, int* values, uint32_t count);
 
@@ -40,11 +43,17 @@ namespace FlyWhale
         void UploadUniformMat3(const std::string& name, const Matrix3& matrix);
         void UploadUniformMat4(const std::string& name, const Matrix4& matrix);
     private:
-        std::string ReadFile(const std::string& filepath);
+        std::string ReadFile(const std::string& virtualPath);
         std::unordered_map<GLenum, std::string> PreProcess(std::string& source);
         void Compile(std::unordered_map<GLenum, std::string>& shaderSources);
+        void Reflect();
     private:
         uint32_t m_RendererID;
         std::string m_Name;
+
+        std::string m_FilePath;
+
+        std::unordered_map<std::string, ShaderBuffer> m_Buffers;
+        std::unordered_map<std::string, ShaderResourceDeclaration> m_Resources;
     };
 }

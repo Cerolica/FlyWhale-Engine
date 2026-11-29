@@ -1,5 +1,6 @@
 #include "fwpch.h"
 #include "Entity.h"
+#include "Components.h"
 
 namespace FlyWhale
 {
@@ -9,4 +10,15 @@ namespace FlyWhale
     {
 
     }
+
+    UUID Entity::GetUUID()
+    {
+        return GetComponent<IDComponent>().ID;
+    }
+
+    const std::string& Entity::GetName()
+    {
+        return GetComponent<TagComponent>().Tag;
+    }
+
 }

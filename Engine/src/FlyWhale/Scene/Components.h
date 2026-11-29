@@ -1,11 +1,21 @@
 #pragma once
 
+#include "FlyWhale/Core/UUID.h"
 #include "FlyWhale/Math/Math.h"
 #include "FlyWhale/Renderer/SceneCamera.h"
 #include "ScriptableEntity.h"
 
 namespace FlyWhale
 {
+
+    struct IDComponent
+    {
+        UUID ID;
+
+        IDComponent() = default;
+        IDComponent(const IDComponent&) = default;
+        IDComponent(UUID id) : ID(id) {}
+    };
 
     struct TagComponent
     {
@@ -43,6 +53,8 @@ namespace FlyWhale
     struct SpriteRendererComponent
     {
         Vector4 Color{ 1.0f };
+        AssetHandle Texture = 0; // 0 = white/untextured quad
+        float TilingFactor = 1.0f;
 
         SpriteRendererComponent() = default;
         SpriteRendererComponent(const SpriteRendererComponent&) = default;

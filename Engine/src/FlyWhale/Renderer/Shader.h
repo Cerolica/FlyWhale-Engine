@@ -4,6 +4,7 @@
 #include <unordered_map>
 
 #include "FlyWhale/Math/Math.h"
+#include "ShaderUniform.h"
 
 namespace FlyWhale
 {
@@ -25,6 +26,9 @@ namespace FlyWhale
         virtual void SetMat4(const std::string& name, const Matrix4& values) = 0;
 
         virtual const std::string& GetName() const = 0;
+
+        virtual const std::unordered_map<std::string, ShaderBuffer>& GetShaderBuffers() const = 0;
+        virtual const std::unordered_map<std::string, ShaderResourceDeclaration>& GetResources() const = 0;
 
         static Ref<Shader> Create(const std::string& filepath);
         static Ref<Shader> Create(const std::string& name, const std::string& vertexSrc, const std::string& fragmentSrc);

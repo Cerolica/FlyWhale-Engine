@@ -6,7 +6,7 @@
 #include "FlyWhale/Events/Event.h"
 
 #include "FlyWhale/Renderer/Editor2DCamera.h"
-#include "FlyWhale/Renderer/RenderCommand.h"
+#include "FlyWhale/Renderer/RenderCommandBuffer.h"
 
 #include <entt.hpp>
 
@@ -27,7 +27,7 @@ namespace FlyWhale::UI
 
         void OnResize(uint32_t width, uint32_t height);
         void OnUpdate(Timestep ts);
-        void OnRender();
+        void OnRender(const Ref<RenderCommandBuffer>& commandBuffer);
         void OnEvent(Event& e);
 
         entt::registry& GetRegistry() { return m_Registry; }
@@ -36,7 +36,6 @@ namespace FlyWhale::UI
         uint32_t GetCanvasHeight() const { return m_CanvasHeight; }
 
         void QueueLayoutUpdate(entt::entity entity, bool minimumSizeChanged);
-        void QueueTransformUpdate(entt::entity entity);
 
         void SetCapturedWidget(entt::entity entity) { m_CapturedWidget = entity; }
         void ReleaseCapturedWidget() { m_CapturedWidget = entt::null; }
@@ -60,7 +59,7 @@ namespace FlyWhale::UI
         // Recalulate layout for itself and then calculate the child node
         // using top-down pass
         void SystemLayoutUpdate(entt::entity entity, const Rect& localConstraintBox, bool forceUpdate = false);
-        void SystemTransformUpdate(entt::entity entity, const Vector2& parentGlobalPos);
+        void SystemTransformUpdate(entt::entity entity, const Vector2& parentGlobalPos, Rect currentClipRect, int depth);
         // --------------------
         void SystemRender();
         void SystemEventDispatcher(Event& e);
@@ -78,11 +77,14 @@ namespace FlyWhale::UI
 
         CursorType m_CurrentCursor = CursorType::Arrow;
 
-        Ref<Widget> m_RootWidget;
+        Ref<Widget> m_RootWidget = nullptr;
         Editor2DCamera m_UICamera;
 
-        std::vector<entt::entity> LayoutQueue;
-        std::vector<entt::entity> TransformQueue;
+        Ref<RenderPass> m_UIRenderPass = nullptr;
+
+        std::vector<entt::entity> m_LayoutQueue;
+
+        std::vector<entt::entity> m_RenderQueue;
 
         uint32_t m_CanvasWidth, m_CanvasHeight;
     };

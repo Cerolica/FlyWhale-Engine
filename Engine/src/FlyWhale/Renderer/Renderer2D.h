@@ -5,8 +5,11 @@
 
 #include "FlyWhale/Renderer/Texture.h"
 #include "FlyWhale/Renderer/SubTexture2D.h"
+#include "FlyWhale/Renderer/Material.h"
+#include "FlyWhale/Renderer/RenderCommandBuffer.h"
 
 #include "FlyWhale/Math/Math.h"
+#include "QuadBatcher.h"
 
 namespace FlyWhale
 {
@@ -17,8 +20,10 @@ namespace FlyWhale
         static void Init();
         static void Shutdown();
 
-        static void BeginScene(const Camera& camera, const Matrix4& transform);
-        static void BeginScene(const Editor2DCamera& camera); // TODO: Remove
+        static void BeginFrame(uint32_t frameIndex);
+
+        static void BeginScene(const Ref<RenderCommandBuffer>& commandBuffer, const Camera& camera, const Matrix4& transform);
+        static void BeginScene(const Ref<RenderCommandBuffer>& commandBuffer, const Editor2DCamera& camera); // TODO: Remove
         static void EndScene();
         static void Flush();
 
@@ -36,6 +41,8 @@ namespace FlyWhale
         static void DrawQuad(const Matrix4& transform, const Ref<Texture2D>& texture, float tilingFactor = 1.0f, const Vector4& tintColor = Vector4(1.0f));
         static void DrawQuad(const Matrix4& transform, const Ref<SubTexture2D>& subTexture, float tilingFactor = 1.0f, const Vector4& tintColor = Vector4(1.0f));
 
+        static void DrawQuad(const Matrix4& transform, const Ref<Material>& material, const Vector4& tintColor = Vector4(1.0f));
+
         static void DrawRotatedQuad(const Vector2& position, const Vector2& size, float rotation, const Vector4& color);
         static void DrawRotatedQuad(const Vector3& position, const Vector2& size, float rotation, const Vector4& color);
         static void DrawRotatedQuad(const Vector2& position, const Vector2& size, float rotation, const Ref<Texture2D>& texture, float tilingFactor = 1.0f, const Vector4& tintColor = Vector4(1.0f));
@@ -43,19 +50,9 @@ namespace FlyWhale
         static void DrawRotatedQuad(const Vector2& position, const Vector2& size, float rotation, const Ref<SubTexture2D>& subTexture, float tilingFactor = 1.0f, const Vector4& tintColor = Vector4(1.0f));
         static void DrawRotatedQuad(const Vector3& position, const Vector2& size, float rotation, const Ref<SubTexture2D>& subTexture, float tilingFactor = 1.0f, const Vector4& tintColor = Vector4(1.0f));
 
-        // Stats
-        struct Statistics
-        {
-            uint32_t DrawCalls = 0;
-            uint32_t QuadCount = 0;
-
-            uint32_t GetTotalVertexCount() { return QuadCount * 4; }
-            uint32_t GetTotalIndexCount() { return QuadCount * 6; }
-        };
-
         static void ResetStats();
-        static Statistics GetStats();
+        static BatchStatistics GetStats();
     private:
-        static void FlushAndReset();
+        static void SubmitQuad(const Matrix4& transform, const Vector4& color, const Vector2* texCoords, float texIndex, float tilingFactor);
     };
 }

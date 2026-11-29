@@ -30,7 +30,6 @@ Sandbox2D::Sandbox2D()
 void Sandbox2D::OnAttach() 
 {
     FW_PROFILE_FUNCTION();
-
     m_CheckerboardTexture = FlyWhale::Texture2D::Create("assets/textures/Checkerboard.png");
     m_SpriteSheet = FlyWhale::Texture2D::Create("assets/game/textures/RPGpack_sheet_2X.png");
 
@@ -53,55 +52,15 @@ void Sandbox2D::OnDetach()
 
 void Sandbox2D::OnUpdate(FlyWhale::Timestep ts)
 {
-
     FW_PROFILE_FUNCTION();
-
-    // Update
     m_CameraController.OnUpdate(ts);
-    
+}
 
-    // Render
-    // Reset stats here
-    FlyWhale::Renderer2D::ResetStats();
-    {
-        FW_PROFILE_SCOPE("Renderer Prep");
-        FlyWhale::RenderCommand::SetClearColor({ 0.1f, 0.1f, 0.1f, 1 });
-        FlyWhale::RenderCommand::Clear();
-    }
-#if 0
-    {
-
-        static float rotation = 0.0f;
-        rotation += ts * 20.0f;
-
-        FW_PROFILE_SCOPE("Renderer Draw");
-        FlyWhale::Renderer2D::BeginScene(m_CameraController.GetCamera());
-
-        FlyWhale::Renderer2D::DrawRotatedQuad({ 1.0f, 0.0f }, {0.8f, 0.8f }, -45.0f, { 0.8f, 0.2f, 0.3f, 1.0f });
-        FlyWhale::Renderer2D::DrawQuad({ -1.0f, 0.0f }, {0.8f, 0.8f }, { 0.8f, 0.2f, 0.3f, 1.0f });
-        FlyWhale::Renderer2D::DrawQuad({ 0.5f, -0.5f }, { 0.5f, 0.75f }, { 0.2f, 0.3f, 0.8f, 1.0f });
-        FlyWhale::Renderer2D::DrawQuad({ 0.0f, 0.0f, -0.1f }, { 20.0f, 20.0f }, m_CheckerboardTexture, 10.0f);
-        FlyWhale::Renderer2D::DrawRotatedQuad({ -2.0f, 0.0f, 0.0f }, { 1.0f, 1.0f }, rotation, m_CheckerboardTexture, 20.0f);
-
-        FlyWhale::Renderer2D::EndScene();
-
-        FlyWhale::Renderer2D::BeginScene(m_CameraController.GetCamera());
-
-        for (float y = -5.0f; y < 5.0f; y += 0.5f)
-        {
-            for (float x = -5.0f; x < 5.0f; x += 0.5f)
-            {
-                FlyWhale::Vector4 color = { (x + 5.0f) / 10.0f, 0.4f, (y + 5.0f) / 10.0f, 0.7f };
-
-                FlyWhale::Renderer2D::DrawQuad({ x, y }, { 0.45f, 0.45f }, color);
-            }
-        }
-
-        FlyWhale::Renderer2D::EndScene();
-    }
-#endif
-
-    FlyWhale::Renderer2D::BeginScene(m_CameraController.GetCamera());
+void Sandbox2D::OnRender(const FlyWhale::Ref<FlyWhale::RenderCommandBuffer>& commandBuffer)
+{
+    FW_PROFILE_FUNCTION();
+    //FlyWhale::Renderer2D::ResetStats();
+    FlyWhale::Renderer2D::BeginScene(commandBuffer, m_CameraController.GetCamera());
 
     for (uint32_t y = 0; y < m_MapHeight; y++)
     {
@@ -118,16 +77,16 @@ void Sandbox2D::OnUpdate(FlyWhale::Timestep ts)
         }
 
     }
-
     FlyWhale::Renderer2D::EndScene();
 }
 
-void Sandbox2D::OnRenderUI()
+void Sandbox2D::OnRenderUI(const FlyWhale::Ref<FlyWhale::RenderCommandBuffer>&)
 {
     FW_PROFILE_FUNCTION();
 
     static bool dockingEnabled = true;
 
+    /*
     ImGui::Begin("Settings");
 
     auto stats = FlyWhale::Renderer2D::GetStats();
@@ -148,9 +107,10 @@ void Sandbox2D::OnRenderUI()
     drawList->AddCallback(platformIO.DrawCallback_SetSamplerNearest, nullptr);
     ImGui::Image((void*)textureID, ImVec2( 256.0f, 256.0f));
     drawList->AddCallback(platformIO.DrawCallback_SetSamplerLinear, nullptr);
-    */
+    
    
     ImGui::End();
+    */
 }
 
 void Sandbox2D::OnEvent(FlyWhale::Event& e)

@@ -13,6 +13,29 @@ target_include_directories(FlyWhaleEditor PRIVATE "src")
 # This automatically brings in the Engine's includes, plus GLFW, Glad, ImGui, etc.
 target_link_libraries(FlyWhaleEditor PRIVATE FlyWhale)
 
-# Ensure the Editor runs from the correct working directory when debugging in VS Code
-# (Requires CMake 3.20+, helps it find assets like fonts and shaders)
-set_target_properties(FlyWhaleEditor PROPERTIES VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/Editor")
+# Copy assets on every editor build so newly added shaders are deployed even
+# when the executable itself does not need to be relinked.
+set(EDITOR_RUNTIME_DIR "${CMAKE_BINARY_DIR}/bin/$<CONFIG>")
+set_target_properties(FlyWhaleEditor PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${EDITOR_RUNTIME_DIR}"
+)
+
+add_custom_target(FlyWhaleEditorAssets
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_SOURCE_DIR}/Sandbox/assets"
+        "${EDITOR_RUNTIME_DIR}/assets"
+)
+add_dependencies(FlyWhaleEditor FlyWhaleEditorAssets)
+
+foreach(SLANG_LIB ${FW_SLANG_RUNTIME_LIBS})
+    if(EXISTS "${SLANG_LIB}")
+        add_custom_command(TARGET FlyWhaleEditor POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${SLANG_LIB}"
+                "$<TARGET_FILE_DIR:FlyWhaleEditor>"
+        )
+    endif()
+endforeach()
+
+# Run from the executable directory where the copied assets live
+set_property(TARGET FlyWhaleEditor PROPERTY VS_DEBUGGER_WORKING_DIRECTORY "$<TARGET_FILE_DIR:FlyWhaleEditor>")

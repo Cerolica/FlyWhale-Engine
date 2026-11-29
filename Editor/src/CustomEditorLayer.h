@@ -3,6 +3,7 @@
 
 #include "Panels/SceneHierarchyPanel.h"
 #include "EditorWorkspace.h"
+#include "FlyWhale/Renderer/RenderPass.h"
 
 namespace FlyWhale
 {
@@ -16,16 +17,18 @@ namespace FlyWhale
         virtual void OnAttach() override;
         virtual void OnDetach() override;
 
-        void OnUpdate(Timestep ts) override;
-        virtual void OnRenderUI() override;
-        void OnEvent(Event& e) override;
+        virtual void OnUpdate(Timestep ts) override;
+        virtual void OnRender(const Ref<RenderCommandBuffer>& commandBuffer) override;
+        virtual void OnRenderUI(const Ref<RenderCommandBuffer>& commandBuffer) override;
+        virtual void OnEvent(Event& e) override;
     
     private:
         EditorContext m_EditorContext;
         EditorWorkspace m_EditorWorkspace;
 
+        Ref<RenderPass> m_SceneRenderPass;
+
         // Temp
-        Ref<VertexArray> m_SquareVA;
         Ref<Shader> m_FlatColorShader;
 
         Ref<Texture2D> m_CheckerboardTexture;

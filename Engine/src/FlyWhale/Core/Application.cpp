@@ -4,6 +4,7 @@
 #include "FlyWhale/Renderer/Renderer.h"
 
 #include "Input.h"
+#include "VFS.h"
 
 #include <GLFW/glfw3.h>
 
@@ -22,11 +23,21 @@ namespace FlyWhale
         s_Instance = this;
         s_Instance->m_UIMode = UIMode::CustomEditor;
 
+        // Engine-wide VFS init (shared across all windows and layers)
+        VFS::Init();
+        VFS::Mount("engine", "assets");
+
         m_Window = Window::Create(WindowProps(name));
         m_Window->SetEventCallback(BIND_EVENT_FN(OnEvent));
         //m_Window->SetVSync(false);
 
-        Renderer::Init();
+        RendererConfig rendererConfig;
+        rendererConfig.NativeWindowHandle = m_Window->GetNativeWindow();
+        rendererConfig.WindowWidth = m_Window->GetWidth();
+        rendererConfig.WindowHeight = m_Window->GetHeight();
+        rendererConfig.VSync = true;
+        rendererConfig.FramesInFlight = 3;
+        Renderer::Init(rendererConfig);
 
         if (m_UIMode == UIMode::ImGuiEditor)
         {
@@ -40,6 +51,7 @@ namespace FlyWhale
         FW_PROFILE_FUNCTION();
 
         Renderer::Shutdown();
+        VFS::Shutdown();
     }
 
     void Application::PushLayer(Layer* layer) 
@@ -110,12 +122,22 @@ namespace FlyWhale
                 {
                     FW_PROFILE_SCOPE("LayerStack OnImGuiRender");
 
+                    Renderer::BeginFrame();
+                    auto cmd = Renderer::GetActiveCommandBuffer();
+
                     for (Layer* layer : m_LayerStack)
-                        layer->OnRenderUI();
+                        layer->OnRender(cmd);
+
+                    for (Layer* layer : m_LayerStack)
+                        layer->OnRenderUI(cmd);
+
                 }
 
                 if (m_UIMode == UIMode::ImGuiEditor)
                     m_ImGuiLayer->End();
+                
+                Renderer::EndFrame();
+                Renderer::Present();
             }
 
             m_Window->OnUpdate();

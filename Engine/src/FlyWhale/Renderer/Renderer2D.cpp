@@ -1,10 +1,7 @@
 #include "fwpch.h"
 #include "Renderer2D.h"
 
-#include "VertexArray.h"
-#include "Shader.h"
-
-#include "RenderCommand.h"
+#include "QuadBatcher.h"
 
 namespace FlyWhale
 {
@@ -18,159 +15,96 @@ namespace FlyWhale
         float TilingFactor;
         // TODO: textureID, maskId or smth
     };
-
-    struct Renderer2DData
-    {
-        static const uint32_t MaxQuads = 100000;
-        static const uint32_t MaxVertices = MaxQuads * 4;
-        static const uint32_t MaxIndices = MaxQuads * 6;
-        static const uint32_t MaxTextureSlots = 32; // TODO: RenderCaps
-
-        Ref<VertexBuffer> QuadVertexBuffer;
-        Ref<VertexArray> QuadVertexArray;
-        Ref<Shader> TextureShader;
-        Ref<Texture2D> WhiteTexture;
-
-        uint32_t QuadIndexCount = 0;
-        QuadVertex* QuadVertexBufferBase = nullptr;
-        QuadVertex* QuadVertexBufferPtr = nullptr;
-
-        std::array<Ref<Texture2D>, MaxTextureSlots> TextureSlots;
-        uint32_t TextureSlotIndex = 1; // 0 = white texture
-
-        Vector4 QuadVertexPositions[4];
-
-        Renderer2D::Statistics Stats;
+    
+    static QuadBatcher<QuadVertex> s_Batcher;
+    static constexpr Vector4 s_QuadVertexPositions[4] = {
+        { -0.5f, -0.5f, 0.0f, 1.0f },
+        {  0.5f, -0.5f, 0.0f, 1.0f },
+        {  0.5f,  0.5f, 0.0f, 1.0f },
+        { -0.5f,  0.5f, 0.0f, 1.0f }
     };
-
-    static Renderer2DData s_Data;
 
     void Renderer2D::Init()
     {
         FW_PROFILE_FUNCTION();
 
-        s_Data.QuadVertexArray = VertexArray::Create();
-
-        s_Data.QuadVertexBuffer = VertexBuffer::Create(s_Data.MaxVertices * sizeof(QuadVertex));
-        s_Data.QuadVertexBuffer->SetLayout({
+        QuadBatcherConfig config;
+        config.DebugName = "Renderer2D";
+        config.MaxQuadsPerBatch = 20000;
+        config.MaxQuadsPerFrame = 100000;
+        config.MaxTextureSlots = 32;
+        config.DefaultShader = Shader::Create("engine://shaders/Renderer2D.slang");
+        config.TargetRenderPass = Renderer::GetSwapChainRenderPass();
+        config.VertexLayout     = {
             { ShaderDataType::Float3, "a_Position" },
             { ShaderDataType::Float4, "a_Color" },
             { ShaderDataType::Float2, "a_TexCoord" },
             { ShaderDataType::Float,  "a_TexIndex" },
             { ShaderDataType::Float,  "a_TilingFactor" }
-        });
-        s_Data.QuadVertexArray->AddVertexBuffer(s_Data.QuadVertexBuffer);
-
-        s_Data.QuadVertexBufferBase = new QuadVertex[s_Data.MaxVertices];
-
-        uint32_t* quadIndices = new uint32_t[s_Data.MaxIndices];
-        
-        uint32_t offset = 0;
-        for (uint32_t i = 0; i < s_Data.MaxIndices; i += 6)
-        {
-            quadIndices[i + 0] = offset + 0;
-            quadIndices[i + 1] = offset + 1;
-            quadIndices[i + 2] = offset + 2;
-
-            quadIndices[i + 3] = offset + 2;
-            quadIndices[i + 4] = offset + 3;
-            quadIndices[i + 5] = offset + 0;
-
-            offset += 4;
-        }
-
-        std::shared_ptr<IndexBuffer> quadIB = IndexBuffer::Create(quadIndices, s_Data.MaxIndices);
-        s_Data.QuadVertexArray->SetIndexBuffer(quadIB);
-
-        delete[] quadIndices;
-
-        s_Data.WhiteTexture = Texture2D::Create(1, 1);
-        uint32_t whiteTextureData = 0xffffffff;
-        s_Data.WhiteTexture->SetData(&whiteTextureData, sizeof(uint32_t));
-
-        int32_t samplers[32];
-        for (uint32_t i = 0; i < s_Data.MaxTextureSlots; i++)
-            samplers[i] = i;
-
-        s_Data.TextureShader = Shader::Create("assets/shaders/Texture.glsl");
-        s_Data.TextureShader->Bind();
-        s_Data.TextureShader->SetIntArray("u_Textures", samplers, s_Data.MaxTextureSlots);
-
-        s_Data.TextureSlots[0] = s_Data.WhiteTexture;
-
-        s_Data.QuadVertexPositions[0] = { -0.5f, -0.5f, 0.0f, 1.0f };
-        s_Data.QuadVertexPositions[1] = {  0.5f, -0.5f, 0.0f, 1.0f };
-        s_Data.QuadVertexPositions[2] = {  0.5f,  0.5f, 0.0f, 1.0f };
-        s_Data.QuadVertexPositions[3] = { -0.5f,  0.5f, 0.0f, 1.0f };
-
+        };
+        s_Batcher.Init(config);
     }
 
     void Renderer2D::Shutdown()
     {
         FW_PROFILE_FUNCTION();
 
-        delete[] s_Data.QuadVertexBufferBase;
+        s_Batcher.Shutdown();
     }
 
-    void Renderer2D::BeginScene(const Camera& camera, const Matrix4& transform)
+    void Renderer2D::BeginFrame(uint32_t frameIndex)
+    {
+        s_Batcher.BeginFrame(frameIndex);
+    }
+
+    void Renderer2D::BeginScene(const Ref<RenderCommandBuffer>& commandBuffer, const Camera& camera, const Matrix4& transform)
     {
         FW_PROFILE_FUNCTION();
 
-        Matrix4 viewProj = camera.GetProjection() * Math::Inverse(transform);
-
-        s_Data.TextureShader->Bind();
-        s_Data.TextureShader->SetMat4("u_ViewProjection", viewProj);
-
-        s_Data.QuadIndexCount = 0;
-        s_Data.QuadVertexBufferPtr = s_Data.QuadVertexBufferBase;
-
-        s_Data.TextureSlotIndex = 1;
+        Matrix4 vp = camera.GetProjection() * Math::Inverse(transform);
+        s_Batcher.BeginScene(commandBuffer, vp);
     }
 
-    void Renderer2D::BeginScene(const Editor2DCamera& camera)
+    void Renderer2D::BeginScene(const Ref<RenderCommandBuffer>& commandBuffer, const Editor2DCamera& camera)
     {
         FW_PROFILE_FUNCTION();                                                                                                                                                                                                          
 
-        s_Data.TextureShader->Bind();
-        s_Data.TextureShader->SetMat4("u_ViewProjection", camera.GetViewProjectionMatrix());
-
-        s_Data.QuadIndexCount = 0;
-        s_Data.QuadVertexBufferPtr = s_Data.QuadVertexBufferBase;
-
-        s_Data.TextureSlotIndex = 1;
+        s_Batcher.BeginScene(commandBuffer, camera.GetViewProjectionMatrix());
     }
 
     void Renderer2D::EndScene()
     {
         FW_PROFILE_FUNCTION();
 
-        uint32_t dataSize = (uint8_t*)s_Data.QuadVertexBufferPtr - (uint8_t*)s_Data.QuadVertexBufferBase;
-        s_Data.QuadVertexBuffer->SetData(s_Data.QuadVertexBufferBase, dataSize);
-
-        Flush();
+        s_Batcher.EndScene();
     }
 
     void Renderer2D::Flush()
     {
-        if (s_Data.QuadIndexCount == 0)
-            return; // Nothing to draw
-
-        // Bind textures
-        for (uint32_t i = 0; i < s_Data.TextureSlotIndex; i++)
-            s_Data.TextureSlots[i]->Bind(i);
-        
-        RenderCommand::DrawIndexed(s_Data.QuadVertexArray, s_Data.QuadIndexCount);
-        s_Data.Stats.DrawCalls++;
+        s_Batcher.Flush();
     }
 
-    void Renderer2D::FlushAndReset()
+    void Renderer2D::SubmitQuad(const Matrix4& transform, const Vector4& color, const Vector2* texCoords, float texIndex, float tilingFactor)
     {
-        EndScene();
+        QuadVertex* verts = s_Batcher.AllocateQuadVertices();
+        for (int i = 0; i < 4; ++i)
+        {
+            verts[i].Position     = transform * s_QuadVertexPositions[i];
+            verts[i].Color        = color;
+            verts[i].TexCoord     = texCoords[i];
+            verts[i].TexIndex     = texIndex;
+            verts[i].TilingFactor = tilingFactor;
+        }
+    }
 
-        s_Data.QuadIndexCount = 0;
-        s_Data.QuadVertexBufferPtr = s_Data.QuadVertexBufferBase;
+    void Renderer2D::ResetStats()
+    {
+        s_Batcher.ResetStats();
+    }
 
-        s_Data.TextureSlotIndex = 1;
+    BatchStatistics Renderer2D::GetStats()
+    {
+        return s_Batcher.GetStats();
     }
 
     // Primitives
@@ -213,48 +147,12 @@ namespace FlyWhale
     {
         FW_PROFILE_FUNCTION();
 
-        constexpr size_t quadVertexCount = 4;
-
-        if (s_Data.QuadIndexCount >= Renderer2DData::MaxIndices)
-            FlushAndReset();
-
-        float textureIndex = 0.0f;
-
-        for (uint32_t i = 1; i < s_Data.TextureSlotIndex; i++)
-        {
-            if (*s_Data.TextureSlots[i].get() == *texture.get())
-            {
-                textureIndex = (float)i;
-                break;
-            }
-        }
-
-        if (textureIndex == 0.0f)
-        {
-            if (s_Data.TextureSlotIndex >= Renderer2DData::MaxTextureSlots)
-                FlushAndReset();
-
-            textureIndex = (float)s_Data.TextureSlotIndex;
-            s_Data.TextureSlots[s_Data.TextureSlotIndex] = texture;
-            s_Data.TextureSlotIndex++;
-        }
+        s_Batcher.EnsureDefaultMaterial();
 
         Matrix4 transform = Math::Translate(Matrix4(1.0f), position)
-                          * Math::Scale(Matrix4(1.0f), { size.x, size.y, 1.0f });
-
-        for (size_t i = 0; i < quadVertexCount; i++)
-        {
-            s_Data.QuadVertexBufferPtr->Position = transform * s_Data.QuadVertexPositions[i];
-            s_Data.QuadVertexBufferPtr->Color = tintColor;
-            s_Data.QuadVertexBufferPtr->TexCoord = texCoords[i];
-            s_Data.QuadVertexBufferPtr->TexIndex = textureIndex;
-            s_Data.QuadVertexBufferPtr->TilingFactor = tilingFactor;
-            s_Data.QuadVertexBufferPtr++;
-        }
-
-        s_Data.QuadIndexCount += 6;
-
-        s_Data.Stats.QuadCount++;
+            * Math::Scale(Matrix4(1.0f), { size.x, size.y, 1.0f });
+        float textureIndex = s_Batcher.FindOrAddTextureSlot(texture);
+        SubmitQuad(transform, tintColor, texCoords, textureIndex, tilingFactor);
     }
 
     void Renderer2D::DrawQuad(const Vector2& position, const Vector2& size, const Ref<SubTexture2D>& subTexture, float tilingFactor, const Vector4& tintColor)
@@ -276,123 +174,42 @@ namespace FlyWhale
     {
         FW_PROFILE_FUNCTION();
 
-        constexpr size_t quadVertexCount = 4;
         constexpr Vector2 textureCoords[] = { { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 1.0f, 1.0f }, { 0.0f, 1.0f } };
-
-        if (s_Data.QuadIndexCount >= Renderer2DData::MaxIndices)
-            FlushAndReset();
-
-        const float textureIndex = 0.0f; // White Texture
-        const float tilingFactor = 1.0f;
-
-        for (size_t i = 0; i < quadVertexCount; i++)
-        {
-            s_Data.QuadVertexBufferPtr->Position = transform * s_Data.QuadVertexPositions[i];
-            s_Data.QuadVertexBufferPtr->Color = color;
-            s_Data.QuadVertexBufferPtr->TexCoord = textureCoords[i];
-            s_Data.QuadVertexBufferPtr->TexIndex = textureIndex;
-            s_Data.QuadVertexBufferPtr->TilingFactor = tilingFactor;
-            s_Data.QuadVertexBufferPtr++;
-        }
-
-        s_Data.QuadIndexCount += 6;
-
-        s_Data.Stats.QuadCount++;
+        s_Batcher.EnsureDefaultMaterial();
+        SubmitQuad(transform, color, textureCoords, 0.0f, 1.0f);
     }
 
     void Renderer2D::DrawQuad(const Matrix4& transform, const Ref<Texture2D>& texture, float tilingFactor, const Vector4& tintColor)
     {
         FW_PROFILE_FUNCTION();
 
-        constexpr size_t quadVertexCount = 4;
-        constexpr Vector2 textureCoords[] = { { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 1.0f, 1.0f }, { 0.0f, 1.0f } };
-
-        if (s_Data.QuadIndexCount >= Renderer2DData::MaxIndices)
-            FlushAndReset();
-
-        float textureIndex = 0.0f;
-
-        for (uint32_t i = 1; i < s_Data.TextureSlotIndex; i++)
-        {
-            if (*s_Data.TextureSlots[i].get() == *texture.get())
-            {
-                textureIndex = (float)i;
-                break;
-            }
-        }
-
-        if (textureIndex == 0.0f)
-        {
-            if (s_Data.TextureSlotIndex >= Renderer2DData::MaxTextureSlots)
-                FlushAndReset();
-
-            textureIndex = (float)s_Data.TextureSlotIndex;
-            s_Data.TextureSlots[s_Data.TextureSlotIndex] = texture;
-            s_Data.TextureSlotIndex++;
-        }
-
-        for (size_t i = 0; i < quadVertexCount; i++)
-        {
-            s_Data.QuadVertexBufferPtr->Position = transform * s_Data.QuadVertexPositions[i];
-            s_Data.QuadVertexBufferPtr->Color = tintColor;
-            s_Data.QuadVertexBufferPtr->TexCoord = textureCoords[i];
-            s_Data.QuadVertexBufferPtr->TexIndex = textureIndex;
-            s_Data.QuadVertexBufferPtr->TilingFactor = tilingFactor;
-            s_Data.QuadVertexBufferPtr++;
-        }
-
-        s_Data.QuadIndexCount += 6;
-
-        s_Data.Stats.QuadCount++;
+        constexpr Vector2 texCoords[4] = { {0,0}, {1,0}, {1,1}, {0,1} };
+        s_Batcher.EnsureDefaultMaterial();
+        float texIndex = s_Batcher.FindOrAddTextureSlot(texture);
+        SubmitQuad(transform, tintColor, texCoords, texIndex, tilingFactor);
     }
 
     void Renderer2D::DrawQuad(const Matrix4& transform, const Ref<SubTexture2D>& subTexture, float tilingFactor, const Vector4& tintColor)
     {
         FW_PROFILE_FUNCTION();
 
-        constexpr size_t quadVertexCount = 4;
-        const Vector2* textureCoords = subTexture->GetTexCoords();
-        const Ref<Texture2D> texture = subTexture->GetTexture();
-
-        if (s_Data.QuadIndexCount >= Renderer2DData::MaxIndices)
-            FlushAndReset();
-
-        float textureIndex = 0.0f;
-
-        for (uint32_t i = 1; i < s_Data.TextureSlotIndex; i++)
-        {
-            if (*s_Data.TextureSlots[i].get() == *texture.get())
-            {
-                textureIndex = (float)i;
-                break;
-            }
-        }
-
-        if (textureIndex == 0.0f)
-        {
-            if (s_Data.TextureSlotIndex >= Renderer2DData::MaxTextureSlots)
-                FlushAndReset();
-
-            textureIndex = (float)s_Data.TextureSlotIndex;
-            s_Data.TextureSlots[s_Data.TextureSlotIndex] = texture;
-            s_Data.TextureSlotIndex++;
-        }
-
-        for (size_t i = 0; i < quadVertexCount; i++)
-        {
-            s_Data.QuadVertexBufferPtr->Position = transform * s_Data.QuadVertexPositions[i];
-            s_Data.QuadVertexBufferPtr->Color = tintColor;
-            s_Data.QuadVertexBufferPtr->TexCoord = textureCoords[i];
-            s_Data.QuadVertexBufferPtr->TexIndex = textureIndex;
-            s_Data.QuadVertexBufferPtr->TilingFactor = tilingFactor;
-            s_Data.QuadVertexBufferPtr++;
-        }
-
-        s_Data.QuadIndexCount += 6;
-
-        s_Data.Stats.QuadCount++;
+        s_Batcher.EnsureDefaultMaterial();
+        float textureIndex = s_Batcher.FindOrAddTextureSlot(subTexture->GetTexture());
+        SubmitQuad(transform, tintColor, subTexture->GetTexCoords(), textureIndex, tilingFactor);
     }
 
+    void Renderer2D::DrawQuad(const Matrix4& transform, const Ref<Material>& material, const Vector4& tintColor)
+    {
+        FW_PROFILE_FUNCTION();
+
+        constexpr Vector2 texCoords[4] = { {0,0}, {1,0}, {1,1}, {0,1} };
+        s_Batcher.SetMaterial(material);
+        SubmitQuad(transform, tintColor, texCoords, 0.0f, 1.0f);
+    }
+
+
+    // --- Rotated Primitives ---
+    // --------------------------
 
     void Renderer2D::DrawRotatedQuad(const Vector2& position, const Vector2& size, float rotation, const Vector4& color)
     {
@@ -403,32 +220,10 @@ namespace FlyWhale
     {
         FW_PROFILE_FUNCTION();
 
-        constexpr size_t quadVertexCount = 4;
-        constexpr Vector2 textureCoords[] = { { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 1.0f, 1.0f }, { 0.0f, 1.0f } };
-
-        if (s_Data.QuadIndexCount >= Renderer2DData::MaxIndices)
-            FlushAndReset();
-
-        const float textureIndex = 0.0f; // White Texture
-        const float tilingFactor = 1.0f;
-
         Matrix4 transform = Math::Translate(Matrix4(1.0f), position)
-                          * Math::Rotate(Matrix4(1.0f), Math::Radians(rotation), { 0.0f, 0.0f, 1.0f })
-                          * Math::Scale(Matrix4(1.0f), { size.x, size.y, 1.0f });
-
-        for (size_t i = 0; i < quadVertexCount; i++)
-        {
-            s_Data.QuadVertexBufferPtr->Position = transform * s_Data.QuadVertexPositions[i];
-            s_Data.QuadVertexBufferPtr->Color = color;
-            s_Data.QuadVertexBufferPtr->TexCoord = textureCoords[i];
-            s_Data.QuadVertexBufferPtr->TexIndex = textureIndex;
-            s_Data.QuadVertexBufferPtr->TilingFactor = tilingFactor;
-            s_Data.QuadVertexBufferPtr++;
-        }
-
-        s_Data.QuadIndexCount += 6;
-
-        s_Data.Stats.QuadCount++;
+            * Math::Rotate(Matrix4(1.0f), Math::Radians(rotation), { 0.0f, 0.0f, 1.0f })
+            * Math::Scale(Matrix4(1.0f), { size.x, size.y, 1.0f });
+        DrawQuad(transform, color);
     }
 
     void Renderer2D::DrawRotatedQuad(const Vector2& position, const Vector2& size, float rotation, const Ref<Texture2D>& texture, float tilingFactor, const Vector4& tintColor)
@@ -440,50 +235,10 @@ namespace FlyWhale
     {
         FW_PROFILE_FUNCTION();
 
-        constexpr size_t quadVertexCount = 4;
-        constexpr Vector2 textureCoords[] = { { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 1.0f, 1.0f }, { 0.0f, 1.0f } };
-
-        if (s_Data.QuadIndexCount >= Renderer2DData::MaxIndices)
-            FlushAndReset();
-
-        float textureIndex = 0.0f;
-
-        for (uint32_t i = 1; i < s_Data.TextureSlotIndex; i++)
-        {
-            if (*s_Data.TextureSlots[i].get() == *texture.get())
-            {
-                textureIndex = (float)i;
-                break;
-            }
-        }
-
-        if (textureIndex == 0.0f)
-        {
-            if (s_Data.TextureSlotIndex >= Renderer2DData::MaxTextureSlots)
-                FlushAndReset();
-
-            textureIndex = (float)s_Data.TextureSlotIndex;
-            s_Data.TextureSlots[s_Data.TextureSlotIndex] = texture;
-            s_Data.TextureSlotIndex++;
-        }
-
         Matrix4 transform = Math::Translate(Matrix4(1.0f), position)
-                          * Math::Rotate(Matrix4(1.0f), Math::Radians(rotation), { 0.0f, 0.0f, 1.0f })
-                          * Math::Scale(Matrix4(1.0f), { size.x, size.y, 1.0f });
-
-        for (size_t i = 0; i < quadVertexCount; i++)
-        {
-            s_Data.QuadVertexBufferPtr->Position = transform * s_Data.QuadVertexPositions[i];
-            s_Data.QuadVertexBufferPtr->Color = tintColor;
-            s_Data.QuadVertexBufferPtr->TexCoord = textureCoords[i];
-            s_Data.QuadVertexBufferPtr->TexIndex = textureIndex;
-            s_Data.QuadVertexBufferPtr->TilingFactor = tilingFactor;
-            s_Data.QuadVertexBufferPtr++;
-        }
-
-        s_Data.QuadIndexCount += 6;
-
-        s_Data.Stats.QuadCount++;
+            * Math::Rotate(Matrix4(1.0f), Math::Radians(rotation), { 0.0f, 0.0f, 1.0f })
+            * Math::Scale(Matrix4(1.0f), { size.x, size.y, 1.0f });
+        DrawQuad(transform, texture, tilingFactor, tintColor);
     }
 
     void Renderer2D::DrawRotatedQuad(const Vector2& position, const Vector2& size, float rotation, const Ref<SubTexture2D>& subTexture, float tilingFactor, const Vector4& tintColor)
@@ -495,61 +250,9 @@ namespace FlyWhale
     {
         FW_PROFILE_FUNCTION();
 
-        constexpr size_t quadVertexCount = 4;
-        const Vector2* textureCoords = subTexture->GetTexCoords();
-        const Ref<Texture2D> texture = subTexture->GetTexture();
-
-        if (s_Data.QuadIndexCount >= Renderer2DData::MaxIndices)
-            FlushAndReset();
-
-        float textureIndex = 0.0f;
-
-        for (uint32_t i = 1; i < s_Data.TextureSlotIndex; i++)
-        {
-            if (*s_Data.TextureSlots[i].get() == *texture.get())
-            {
-                textureIndex = (float)i;
-                break;
-            }
-        }
-
-        if (textureIndex == 0.0f)
-        {
-            if (s_Data.TextureSlotIndex >= Renderer2DData::MaxTextureSlots)
-                FlushAndReset();
-
-            textureIndex = (float)s_Data.TextureSlotIndex;
-            s_Data.TextureSlots[s_Data.TextureSlotIndex] = texture;
-            s_Data.TextureSlotIndex++;
-        }
-
         Matrix4 transform = Math::Translate(Matrix4(1.0f), position)
-                          * Math::Rotate(Matrix4(1.0f), Math::Radians(rotation), { 0.0f, 0.0f, 1.0f })
-                          * Math::Scale(Matrix4(1.0f), { size.x, size.y, 1.0f });
-
-        for (size_t i = 0; i < quadVertexCount; i++)
-        {
-            s_Data.QuadVertexBufferPtr->Position = transform * s_Data.QuadVertexPositions[i];
-            s_Data.QuadVertexBufferPtr->Color = tintColor;
-            s_Data.QuadVertexBufferPtr->TexCoord = textureCoords[i];
-            s_Data.QuadVertexBufferPtr->TexIndex = textureIndex;
-            s_Data.QuadVertexBufferPtr->TilingFactor = tilingFactor;
-            s_Data.QuadVertexBufferPtr++;
-        }
-
-        s_Data.QuadIndexCount += 6;
-
-        s_Data.Stats.QuadCount++;
+            * Math::Rotate(Matrix4(1.0f), Math::Radians(rotation), { 0.0f, 0.0f, 1.0f })
+            * Math::Scale(Matrix4(1.0f), { size.x, size.y, 1.0f });
+        DrawQuad(transform, subTexture, tilingFactor, tintColor);
     }
-
-    void Renderer2D::ResetStats()
-    {
-        memset(&s_Data.Stats, 0, sizeof(Statistics));
-    }
-
-    Renderer2D::Statistics Renderer2D::GetStats()
-    {
-        return s_Data.Stats;
-    }
-
 }

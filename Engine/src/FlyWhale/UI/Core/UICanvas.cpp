@@ -1,15 +1,24 @@
 #include "fwpch.h"
 #include "UICanvas.h"
 
-#include "FlyWhale/Renderer/Renderer2D.h"
+#include "FlyWhale/Renderer/RendererUI.h"
 #include "FlyWhale/Core/Application.h"
+#include "FlyWhale/Renderer/Renderer.h"
 
 namespace FlyWhale::UI
 {
 
     Canvas::Canvas(uint32_t width, uint32_t height)
         : m_UICamera(0.0f, static_cast<float>(width), static_cast<float>(height), 0.0f),
-          m_CanvasWidth(width), m_CanvasHeight(height) {}
+          m_CanvasWidth(width), m_CanvasHeight(height) 
+    {
+        RenderPassSpecification uiPassSpec;
+        uiPassSpec.TargetFramebuffer = nullptr;// Default swapchain backbuffer
+        uiPassSpec.ColorLoadOp       = AttachmentLoadOp::Clear;
+        uiPassSpec.ClearColor        = { 0.08f, 0.09f, 0.11f, 1.0f };
+        uiPassSpec.DepthLoadOp       = AttachmentLoadOp::DontCare; // UI doesn't need depth
+        m_UIRenderPass = RenderPass::Create(uiPassSpec);
+    }
 
     void Canvas::OnResize(uint32_t width, uint32_t height)
     {
@@ -27,7 +36,7 @@ namespace FlyWhale::UI
     {
         if (m_RootWidget)
         {
-            for (entt::entity root : LayoutQueue)
+            for (entt::entity root : m_LayoutQueue)
             {
                 // Bottom-Up Minimum Size pass
                 SystemMinimumSizeUpdate(root);
@@ -44,47 +53,54 @@ namespace FlyWhale::UI
 
                 SystemLayoutUpdate(root, parentConstraintRect);
             }
-            LayoutQueue.clear();
+            m_LayoutQueue.clear();
 
-            for (entt::entity root : TransformQueue)
-            {
-                Vector2 parentGlobalPos = {0, 0};
-                auto& hierarchy = m_Registry.get<UIHierarchyComponent>(root);
-                
-                if (hierarchy.Parent != entt::null) {
-                    parentGlobalPos = m_Registry.get<UITransformComponent>(hierarchy.Parent).GlobalBoundingBox.min;
-                }
+            m_RenderQueue.clear();
 
-                SystemTransformUpdate(root, parentGlobalPos);
-            }
-            TransformQueue.clear();
+        
+            Vector2 rootGlobalPos = {0, 0};
+            Rect rootClippingRect = { { 0.0f, 0.0f }, { m_CanvasWidth, m_CanvasHeight } };
 
+            SystemTransformUpdate(m_RootWidget->GetEntity(), rootGlobalPos, rootClippingRect, 0);
             SystemCursorUpdate();
         }
 
 
     }
 
-    void Canvas::OnRender()
+    void Canvas::OnRender(const Ref<RenderCommandBuffer>& commandBuffer)
     {
-        Renderer2D::BeginScene(m_UICamera);
+        commandBuffer->BeginRenderPass(m_UIRenderPass);
+        commandBuffer->SetViewport(0, 0, m_CanvasWidth, m_CanvasHeight);
 
-        RenderCommand::SetViewport(0, 0, m_CanvasWidth, m_CanvasHeight);
-        RenderCommand::SetClearColor({ 0.1f, 0.1f, 0.5f, 1.0f });
-        RenderCommand::Clear();
-        
-        auto renderableView = m_Registry.view<UILayoutComponent, UIRenderDelegateComponent>();
-        for (auto entity : renderableView)
+        RendererUI::BeginScene(commandBuffer, m_UICamera.GetViewProjectionMatrix());
+
+        Rect previousClip = { {-1, -1}, {-1, -1} };
+
+        for (entt::entity entity : m_RenderQueue)
         {
-            const auto& delegate = m_Registry.get<UIRenderDelegateComponent>(entity);
-
-            if (delegate.Draw)
+            auto& transform = m_Registry.get<UITransformComponent>(entity);
+            if (transform.GlobalClipRect.min != previousClip.min || 
+                transform.GlobalClipRect.max != previousClip.max)
             {
-                delegate.Draw(m_Registry, entity);
+                int glX = (int)transform.GlobalClipRect.min.x;
+                int glHeight = (int)(transform.GlobalClipRect.max.y - transform.GlobalClipRect.min.y);
+                int glY = (int)transform.GlobalClipRect.min.y;
+                int glWidth = (int)(transform.GlobalClipRect.max.x - transform.GlobalClipRect.min.x);
+                
+                commandBuffer->SetScissor(glX, glY, glWidth, glHeight);
+                previousClip = transform.GlobalClipRect;
+            }
+
+            // 2. Draw
+            if (auto* delegate = m_Registry.try_get<UIRenderDelegateComponent>(entity))
+            {
+                if (delegate && delegate->Draw) delegate->Draw(m_Registry, entity);
             }
         }
 
-        Renderer2D::EndScene();
+        RendererUI::EndScene();
+        commandBuffer->EndRenderPass();
     }
 
     void Canvas::OnEvent(Event& e)
@@ -129,16 +145,7 @@ namespace FlyWhale::UI
             current = m_Registry.get<UIHierarchyComponent>(current).Parent;
         }
 
-        LayoutQueue.push_back(highestEntity);
-    }
-
-    void Canvas::QueueTransformUpdate(entt::entity entity)
-    {
-        auto& transform = m_Registry.get<UITransformComponent>(entity);
-        if (transform.TransformDirty) return;
-
-        transform.TransformDirty = true;
-        TransformQueue.push_back(entity);
+        m_LayoutQueue.push_back(highestEntity);
     }
 
     void Canvas::SystemMinimumSizeUpdate(entt::entity entity)
@@ -183,6 +190,7 @@ namespace FlyWhale::UI
         {
             // Custom layout calculating logic
             Vector2 oldSize = transform.Size;
+            Vector2 oldPosition = transform.Position;
             Vector2 constraintSize = localConstraintBox.Size();
 
             float minX = localConstraintBox.min.x + (constraintSize.x * layout.AnchorPoint.Left) + layout.AnchorOffset.Left;
@@ -197,16 +205,17 @@ namespace FlyWhale::UI
 
             transform.Position = { minX, minY }; // Local position
 
+            if (transform.Position != oldPosition || transform.Size != oldSize)
+                transform.TransformDirty = true;
+                
             if (transform.Size != oldSize) sizeChanged = true;
-
-            QueueTransformUpdate(entity);
 
             layout.LayoutDirty = false; // Reset flag
         }
 
         auto* layoutSolver = m_Registry.try_get<UILayoutSolverComponent>(entity);
 
-        bool forceChildren = sizeChanged ||  (wasDirty && layoutSolver != nullptr);
+        bool forceChildren = sizeChanged || (wasDirty && layoutSolver != nullptr);
 
         entt::entity child = hierarchy.FirstChild;
         size_t childIndex = 0;
@@ -230,9 +239,10 @@ namespace FlyWhale::UI
         }
     }
 
-    void Canvas::SystemTransformUpdate(entt::entity entity, const Vector2& parentGlobalPos)
+    void Canvas::SystemTransformUpdate(entt::entity entity, const Vector2& parentGlobalPos, Rect currentClipRect, int depth)
     {
         auto& hierarchy = m_Registry.get<UIHierarchyComponent>(entity);
+        auto& layout = m_Registry.get<UILayoutComponent>(entity);
         auto& transform = m_Registry.get<UITransformComponent>(entity);
 
         bool needsUpdate = transform.TransformDirty;
@@ -248,6 +258,26 @@ namespace FlyWhale::UI
             transform.TransformDirty = false;
         } 
 
+        Rect visibleRect;
+        visibleRect.min.x = std::max(currentClipRect.min.x, transform.GlobalBoundingBox.min.x);
+        visibleRect.min.y = std::max(currentClipRect.min.y, transform.GlobalBoundingBox.min.y);
+        visibleRect.max.x = std::min(currentClipRect.max.x, transform.GlobalBoundingBox.max.x);
+        visibleRect.max.y = std::min(currentClipRect.max.y, transform.GlobalBoundingBox.max.y);
+
+        // Culling check
+        // -------------
+        if (visibleRect.min.x >= visibleRect.max.x || visibleRect.min.y >= visibleRect.max.y)
+        {
+            return; 
+        }
+
+        Rect nextClipRect = layout.ClipContents ? visibleRect : currentClipRect;
+
+        transform.GlobalClipRect = nextClipRect;
+        transform.Depth = depth;
+
+        m_RenderQueue.push_back(entity);
+
         // Recurse to children
         entt::entity child = hierarchy.FirstChild;
         while (child != entt::null)
@@ -256,7 +286,7 @@ namespace FlyWhale::UI
             {
                 m_Registry.get<UITransformComponent>(child).TransformDirty = true;
             }
-            SystemTransformUpdate(child, myGlobalPos);
+            SystemTransformUpdate(child, myGlobalPos, nextClipRect, depth + 1);
             child = m_Registry.get<UIHierarchyComponent>(child).NextSibling;
         }
     }
@@ -302,6 +332,18 @@ namespace FlyWhale::UI
         auto* visibility = m_Registry.try_get<UIVisibilityComponent>(entity);
         if (visibility && !visibility->IsVisible) return entt::null;
 
+        auto* transform = m_Registry.try_get<UITransformComponent>(entity);
+        if (!transform) return entt::null;
+
+        const auto& clipMin = transform->GlobalClipRect.min;
+        const auto& clipMax = transform->GlobalClipRect.max;
+
+        if (mousePos.x < clipMin.x || mousePos.x > clipMax.x ||
+            mousePos.y < clipMin.y || mousePos.y > clipMax.y)
+        {
+            return entt::null; // Masked out by a parent, ignore!
+        }
+
         auto& hierarchy = m_Registry.get<UIHierarchyComponent>(entity);
 
         // 1. Gather all children
@@ -321,18 +363,13 @@ namespace FlyWhale::UI
                 return hit; // We found the deepest, topmost child!
         }
 
-        // 3. If no children were hit, check if this widget itself is hit
-        auto* transform = m_Registry.try_get<UITransformComponent>(entity);
-        if (transform)
-        {
-            const auto& min = transform->GlobalBoundingBox.min;
-            const auto& max = transform->GlobalBoundingBox.max;
+        const auto& min = transform->GlobalBoundingBox.min;
+        const auto& max = transform->GlobalBoundingBox.max;
 
-            if (mousePos.x >= min.x && mousePos.x <= max.x &&
-                mousePos.y >= min.y && mousePos.y <= max.y)
-            {
-                return entity;
-            }
+        if (mousePos.x >= min.x && mousePos.x <= max.x &&
+            mousePos.y >= min.y && mousePos.y <= max.y)
+        {
+            return entity;
         }
 
         return entt::null;

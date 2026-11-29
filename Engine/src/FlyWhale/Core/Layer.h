@@ -3,6 +3,7 @@
 #include "FlyWhale/Core/Core.h"
 #include "FlyWhale/Events/Event.h"
 #include "FlyWhale/Core/Timestep.h"
+#include "FlyWhale/Renderer/RenderCommandBuffer.h"
 
 namespace FlyWhale
 {
@@ -16,7 +17,8 @@ namespace FlyWhale
         virtual void OnAttach() {}
         virtual void OnDetach() {}
         virtual void OnUpdate(Timestep ts) {}
-        virtual void OnRenderUI() {}
+        virtual void OnRender(const Ref<RenderCommandBuffer>& commandBuffer) {}
+        virtual void OnRenderUI(const Ref<RenderCommandBuffer>& commandBuffer) {}
         virtual void OnEvent(Event& e) {}
 
         inline const std::string& GetName() const { return m_DebugName; }

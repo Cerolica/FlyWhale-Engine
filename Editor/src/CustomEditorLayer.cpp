@@ -1,4 +1,7 @@
 #include "CustomEditorLayer.h"
+#include "FlyWhale/Asset/EditorAssetManager.h"
+#include "FlyWhale/Asset/AssetManager.h"
+#include "FlyWhale/Core/VFS.h"
 
 #include <imgui.h>
 
@@ -31,9 +34,16 @@ namespace FlyWhale
     {
         FW_PROFILE_FUNCTION();
 
+        // VFS and AssetManager
+        // -------------------------
+        VFS::Mount("assets", "assets"); // TODO: set dynamically by Project file
+        auto editorAssets = CreateRef<EditorAssetManager>();
+        AssetManager::SetActive(editorAssets);
+
         auto& window = Application::Get().GetWindow();
         window.SetCursor(CursorType::Arrow);
 
+        /*
         m_CheckerboardTexture = Texture2D::Create("assets/textures/Checkerboard.png");
         m_SpriteSheet = Texture2D::Create("assets/game/textures/RPGpack_sheet_2X.png");
 
@@ -44,11 +54,19 @@ namespace FlyWhale
         m_MapHeight = strlen(s_MapTiles) / m_MapWidth;
         s_TextureMap['D'] = SubTexture2D::CreateFromCoords(m_SpriteSheet, { 6, 11 }, { 128, 128 });
         s_TextureMap['W'] = SubTexture2D::CreateFromCoords(m_SpriteSheet, { 11, 11 }, { 128, 128 });
+        */
 
         FramebufferSpecification fbSpec;
         fbSpec.Width = 1280;
         fbSpec.Height = 720;
         m_Framebuffer = Framebuffer::Create(fbSpec);
+
+        RenderPassSpecification scenePassSpec;
+        scenePassSpec.TargetFramebuffer = m_Framebuffer;
+        scenePassSpec.ColorLoadOp       = AttachmentLoadOp::Clear;
+        scenePassSpec.ClearColor        = { 0.1f, 0.1f, 0.1f, 1.0f };
+        scenePassSpec.DepthLoadOp       = AttachmentLoadOp::Clear;
+        m_SceneRenderPass = RenderPass::Create(scenePassSpec);
 
         // Scene
         // -----
@@ -100,6 +118,8 @@ namespace FlyWhale
         m_CameraEntity.AddComponent<NativeScriptComponent>().Bind<CameraController>();
         m_SecondCamera.AddComponent<NativeScriptComponent>().Bind<CameraController>();
 
+        // Ensure camera projection is valid on Frame 1
+        m_EditorContext.ActiveScene->OnViewportResize(fbSpec.Width, fbSpec.Height);
         m_SceneHierarchyPanel.SetContext(m_EditorContext.ActiveScene);
     }
 
@@ -112,18 +132,18 @@ namespace FlyWhale
     {
         FW_PROFILE_FUNCTION();
 
-        auto& window = Application::Get().GetWindow();
-
         // Update
         // ------
         
         m_EditorWorkspace.OnUpdate(ts);
 
-        const Vector2 size = m_EditorWorkspace.GetViewportSize();
-        if (size.x > 0.0f && size.y > 0.0f)
+        m_ViewportSize     = m_EditorWorkspace.GetViewportSize();
+        m_ViewportPosition = m_EditorWorkspace.GetViewportPosition();
+
+        if (m_ViewportSize.x > 0.0f && m_ViewportSize.y > 0.0f)
         {
-            const uint32_t width = static_cast<uint32_t>(size.x);
-            const uint32_t height = static_cast<uint32_t>(size.y);
+            const uint32_t width = static_cast<uint32_t>(m_ViewportSize.x);
+            const uint32_t height = static_cast<uint32_t>(m_ViewportSize.y);
             const auto& spec = m_Framebuffer->GetSpecification();
 
             if (spec.Width != width || spec.Height != height)
@@ -133,37 +153,31 @@ namespace FlyWhale
             }
         }
 
-        // Render
-        // ------
-        // Reset stats here
-        Renderer2D::ResetStats();
-
-        auto& spec = m_Framebuffer->GetSpecification();
-
-        if (m_ViewportSize.x > 0.0f && m_ViewportSize.y > 0.0f &&
-            (spec.Width != m_ViewportSize.x || spec.Height != m_ViewportSize.y))
-        {
-            m_Framebuffer->Resize(m_ViewportSize);
-            m_EditorContext.ActiveScene->OnViewportResize((uint32_t)m_ViewportSize.x, (uint32_t)m_ViewportSize.y);
-        }
-
-        m_Framebuffer->Bind();
-
-        RenderCommand::SetClearColor({ 0.1f, 0.1f, 0.1f, 1 });
-        RenderCommand::Clear();
-
-        // Update scene
         m_EditorContext.ActiveScene->OnUpdate(ts);
-
-        m_Framebuffer->Unbind();
-        
     }
 
-    void CustomEditorLayer::OnRenderUI()
+    void CustomEditorLayer::OnRender(const Ref<RenderCommandBuffer>& commandBuffer)
     {
         FW_PROFILE_FUNCTION();
 
-        m_EditorWorkspace.OnRender();
+        Renderer2D::ResetStats();
+
+        const auto& fbSpec = m_Framebuffer->GetSpecification();
+
+        commandBuffer->BeginRenderPass(m_SceneRenderPass);
+        commandBuffer->SetViewport(0, 0, fbSpec.Width, fbSpec.Height);
+
+        // Scene submits draw calls into commandBuffer via Renderer2D
+        m_EditorContext.ActiveScene->OnRender(commandBuffer);
+
+        commandBuffer->EndRenderPass();
+    }
+
+    void CustomEditorLayer::OnRenderUI(const Ref<RenderCommandBuffer>& commandBuffer)
+    {
+        FW_PROFILE_FUNCTION();
+
+        m_EditorWorkspace.OnRender(commandBuffer);
     }
 
     void CustomEditorLayer::OnEvent(Event& e)

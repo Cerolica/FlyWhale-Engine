@@ -15,8 +15,8 @@ namespace FlyWhale
         {
             switch(m_UIMode)
             {
-                case UIMode::ImGuiEditor: PushLayer(new EditorLayer());
-                case UIMode::CustomEditor: PushLayer(new CustomEditorLayer());
+                case UIMode::ImGuiEditor: PushLayer(new EditorLayer()); break;
+                case UIMode::CustomEditor: PushLayer(new CustomEditorLayer()); break;
                 default: break;
             }
         }

@@ -64,6 +64,11 @@ namespace FlyWhale
         }
     }
 
+    static void DrawVec3Control()
+    {
+        
+    }
+
     void SceneHierarchyPanel::DrawComponents(Entity entity)
     {
 

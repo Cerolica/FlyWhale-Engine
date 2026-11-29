@@ -14,6 +14,10 @@ namespace FlyWhale
         Entity(entt::entity handle, Scene* scene);
         Entity(const Entity& other) = default;
 
+        entt::entity GetEntityHandle() const { return m_EntityHandle;}
+        UUID GetUUID();
+        const std::string& GetName();
+
         template<typename T, typename... Args>
         T& AddComponent(Args&&... args)
         {

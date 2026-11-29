@@ -92,7 +92,11 @@ namespace FlyWhale::UI
         Vector2 PivotOffset = { 0.0f, 0.0f };
         Vector2 PivotOffsetRatio = { 0.0f, 0.0f };
 
-        Rect GlobalBoundingBox = { { 0.0f, 0.0f }, { 0.0f, 0.0f }};
+        Rect GlobalBoundingBox = { { 0.0f, 0.0f }, { 0.0f, 0.0f } };
+
+        Rect GlobalClipRect = { { 0.0f, 0.0f }, { 0.0f, 0.0f } };
+
+        int Depth = 0;
 
         bool TransformDirty = false;
     };
@@ -158,13 +162,17 @@ namespace FlyWhale::UI
 
     struct UIPanelComponent 
     {
-        uint32_t TextureID = 0;
-        Vector4 Color = { 0.015625f, 0.1328125f, 0.2265625f, 1.0f };
+        Ref<Texture2D> Texture = nullptr;
+        Vector4 Color          = { 0.11f, 0.12f, 0.15f, 1.0f }; // Modern dark slate
+        Vector4 BorderColor    = { 0.25f, 0.27f, 0.32f, 1.0f };
+        Vector4 CornerRadius   = { 6.0f, 6.0f, 6.0f, 6.0f };
+        float   BorderThickness = 1.0f;
+        float   ShadowBlur      = 0.0f;
+        //Vector4 Color = { 0.015625f, 0.1328125f, 0.2265625f, 1.0f };
 
         UIPanelComponent() = default;
         UIPanelComponent(const UIPanelComponent&) = default;
-        UIPanelComponent(const Vector4& color)
-            : Color(color) {}
+        UIPanelComponent(const Vector4& color) : Color(color) {}
     };
 
     struct UIViewportComponent 
@@ -182,6 +190,9 @@ namespace FlyWhale::UI
         bool Resizeable = true;
         bool Vertical = false;
         float SplitOffset = 0.5f;
+        // TODO: separate grabber thickness with render grabber size
+        // so when it hover near enough it can resize with out
+        // worrying about other stuff
         float GrabberThickness = 4.0f;
         float FirstMinimum = 10.0f;
         float SecondMinimum = 10.0f;

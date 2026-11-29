@@ -12,13 +12,13 @@ public:
     virtual void OnDetach() override;
 
     void OnUpdate(FlyWhale::Timestep ts) override;
-    virtual void OnRenderUI() override;
+    void OnRender(const FlyWhale::Ref<FlyWhale::RenderCommandBuffer>& commandBuffer) override;
+    void OnRenderUI(const FlyWhale::Ref<FlyWhale::RenderCommandBuffer>& commandBuffer) override;
     void OnEvent(FlyWhale::Event& e) override;
 private:
     FlyWhale::OrthographicCameraController m_CameraController;
 
     // Temp
-    FlyWhale::Ref<FlyWhale::VertexArray> m_SquareVA;
     FlyWhale::Ref<FlyWhale::Shader> m_FlatColorShader;
 
     FlyWhale::Ref<FlyWhale::Texture2D> m_CheckerboardTexture;

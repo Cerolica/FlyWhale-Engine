@@ -20,15 +20,26 @@ namespace FlyWhale
         mainSplit->SetAnchor(UI::AnchorPreset::Stretch);
         mainSplit->SetResizeable(true);
         mainSplit->SetSplitOffset(0.25f);
-        mainSplit->SetMinimumPaneSizes(200.0f, 120.0f);
+        mainSplit->SetMinimumPaneSizes(128.0f, 128.0f);
 
         auto sidebar = CreateRef<UI::Panel>("Sidebar", m_Canvas.get());
         mainSplit->AddChild(sidebar);
         sidebar->SetAnchor(UI::AnchorPreset::Stretch);
 
+        auto secondSplit = CreateRef<UI::SplitContainer>("SecondViewportSplit", m_Canvas.get());
+        mainSplit->AddChild(secondSplit);
+        secondSplit->SetAnchor(UI::AnchorPreset::Stretch);
+        secondSplit->SetResizeable(true);
+        secondSplit->SetSplitOffset(0.75f);
+        secondSplit->SetMinimumPaneSizes(128.0f, 128.0f);
+
         m_Viewport = CreateRef<UI::Viewport>("Viewport", m_Canvas.get(), sceneFramebuffer);
-        mainSplit->AddChild(m_Viewport);
+        secondSplit->AddChild(m_Viewport);
         m_Viewport->SetAnchor(UI::AnchorPreset::Stretch);
+
+        auto inspectorBar = CreateRef<UI::Panel>("Inspector", m_Canvas.get());
+        secondSplit->AddChild(inspectorBar);
+        inspectorBar->SetAnchor(UI::AnchorPreset::Stretch);
 
 
         m_Canvas->SetRootWidget(editorRoot);
@@ -46,10 +57,10 @@ namespace FlyWhale
             m_Canvas->OnUpdate(ts);
     }
 
-    void EditorWorkspace::OnRender()
+    void EditorWorkspace::OnRender(const Ref<RenderCommandBuffer>& cmd)
     {
         if (m_Canvas)
-            m_Canvas->OnRender();
+            m_Canvas->OnRender(cmd);
     }
 
     void EditorWorkspace::OnEvent(Event& e)

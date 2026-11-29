@@ -4,8 +4,194 @@
 #include <glad/glad.h>
 #include <filesystem>
 
+#include "FlyWhale/Renderer/ShaderCompiler.h"
+#include "FlyWhale/Core/VFS.h"
+
 namespace FlyWhale
 {
+
+    static ShaderUniformType GLTypeToShaderUniformType(GLenum type)
+    {
+        switch (type)
+        {
+            case GL_BOOL:         return ShaderUniformType::Bool;
+            case GL_INT:          return ShaderUniformType::Int;
+            case GL_UNSIGNED_INT: return ShaderUniformType::UInt;
+            case GL_FLOAT:        return ShaderUniformType::Float;
+            case GL_FLOAT_VEC2:   return ShaderUniformType::Vec2;
+            case GL_FLOAT_VEC3:   return ShaderUniformType::Vec3;
+            case GL_FLOAT_VEC4:   return ShaderUniformType::Vec4;
+            case GL_FLOAT_MAT3:   return ShaderUniformType::Mat3;
+            case GL_FLOAT_MAT4:   return ShaderUniformType::Mat4;
+        }
+        return ShaderUniformType::None;
+    }
+
+    static uint32_t ShaderUniformTypeSize(ShaderUniformType type)
+    {
+        switch (type)
+        {
+            case ShaderUniformType::Bool:  return 4; // std140 bool is 4 bytes
+            case ShaderUniformType::Int:   return 4;
+            case ShaderUniformType::UInt:  return 4;
+            case ShaderUniformType::Float: return 4;
+            case ShaderUniformType::Vec2:  return 4 * 2;
+            case ShaderUniformType::Vec3:  return 4 * 3;
+            case ShaderUniformType::Vec4:  return 4 * 4;
+            case ShaderUniformType::Mat3:  return 4 * 3 * 3;
+            case ShaderUniformType::Mat4:  return 4 * 4 * 4;
+            default:                       return 0;
+        }
+    }
+
+    static bool IsSamplerType(GLenum type)
+    {
+        switch (type)
+        {
+            case GL_SAMPLER_1D:
+            case GL_SAMPLER_2D:
+            case GL_SAMPLER_3D:
+            case GL_SAMPLER_CUBE:
+            case GL_SAMPLER_2D_ARRAY:
+            case GL_SAMPLER_2D_SHADOW:
+            case GL_INT_SAMPLER_2D:
+            case GL_UNSIGNED_INT_SAMPLER_2D:
+                return true;
+        }
+        return false;
+    }
+
+    void OpenGLShader::Reflect()
+    {
+        FW_PROFILE_FUNCTION();
+
+        m_Buffers.clear();
+        m_Resources.clear();
+
+        // ------------------------------------------------------------------
+        // 1. Reflect Uniform Blocks (UBOs) -> m_Buffers
+        // ------------------------------------------------------------------
+        GLint numBlocks = 0;
+        glGetProgramInterfaceiv(m_RendererID, GL_UNIFORM_BLOCK, GL_ACTIVE_RESOURCES, &numBlocks);
+
+        for (GLint blockIdx = 0; blockIdx < numBlocks; ++blockIdx)
+        {
+            // Query block name
+            GLint nameLen = 0;
+            GLenum nameProp = GL_NAME_LENGTH;
+            glGetProgramResourceiv(m_RendererID, GL_UNIFORM_BLOCK, blockIdx, 1, &nameProp, 1, nullptr, &nameLen);
+
+            std::string blockName(nameLen, '\0');
+            glGetProgramResourceName(m_RendererID, GL_UNIFORM_BLOCK, blockIdx, nameLen, nullptr, blockName.data());
+            if (!blockName.empty() && blockName.back() == '\0')
+                blockName.pop_back();
+
+            // Query block size, binding, and active uniform count
+            const GLenum blockProps[] = { GL_BUFFER_DATA_SIZE, GL_BUFFER_BINDING, GL_NUM_ACTIVE_VARIABLES };
+            GLint blockValues[3] = { 0, 0, 0 };
+            glGetProgramResourceiv(m_RendererID, GL_UNIFORM_BLOCK, blockIdx, 3, blockProps, 3, nullptr, blockValues);
+
+            ShaderBuffer& buffer = m_Buffers[blockName];
+            buffer.Name = blockName;
+            buffer.Size = static_cast<uint32_t>(blockValues[0]);
+            buffer.Binding = static_cast<uint32_t>(blockValues[1]);
+
+            GLint numUniforms = blockValues[2];
+            if (numUniforms <= 0)
+                continue;
+
+            // Get indices of all uniforms inside this block
+            std::vector<GLint> uniformIndices(numUniforms);
+            GLenum activeVarsProp = GL_ACTIVE_VARIABLES;
+            glGetProgramResourceiv(m_RendererID, GL_UNIFORM_BLOCK, blockIdx, 1, &activeVarsProp, numUniforms, nullptr, uniformIndices.data());
+
+            for (GLint uniformIdx : uniformIndices)
+            {
+                const GLenum uniformProps[] = { GL_NAME_LENGTH, GL_TYPE, GL_OFFSET, GL_ARRAY_SIZE };
+                GLint uniformValues[4] = { 0, 0, 0, 0 };
+                glGetProgramResourceiv(m_RendererID, GL_UNIFORM, uniformIdx, 4, uniformProps, 4, nullptr, uniformValues);
+
+                std::string uniformName(uniformValues[0], '\0');
+                glGetProgramResourceName(m_RendererID, GL_UNIFORM, uniformIdx, uniformValues[0], nullptr, uniformName.data());
+                if (!uniformName.empty() && uniformName.back() == '\0')
+                    uniformName.pop_back();
+
+                // Strip block instance prefix if present (e.g., "Material.u_Color" -> "u_Color")
+                size_t dotPos = uniformName.find('.');
+                if (dotPos != std::string::npos)
+                    uniformName = uniformName.substr(dotPos + 1);
+
+                ShaderUniformType type = GLTypeToShaderUniformType(static_cast<GLenum>(uniformValues[1]));
+                uint32_t offset = static_cast<uint32_t>(uniformValues[2]);
+                uint32_t arraySize = static_cast<uint32_t>(uniformValues[3]);
+
+                ShaderUniform uniform;
+                uniform.Name = uniformName;
+                uniform.Type = type;
+                uniform.Offset = offset;
+                uniform.Size = ShaderUniformTypeSize(type) * arraySize;
+
+                buffer.Uniforms[uniformName] = uniform;
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // 2. Reflect Samplers / Textures -> m_Resources
+        // ------------------------------------------------------------------
+        GLint numUniforms = 0;
+        glGetProgramInterfaceiv(m_RendererID, GL_UNIFORM, GL_ACTIVE_RESOURCES, &numUniforms);
+
+        for (GLint i = 0; i < numUniforms; ++i)
+        {
+            const GLenum props[] = { GL_BLOCK_INDEX, GL_TYPE, GL_NAME_LENGTH, GL_ARRAY_SIZE, GL_LOCATION };
+            GLint values[5] = { 0, 0, 0, 0, 0 };
+            glGetProgramResourceiv(m_RendererID, GL_UNIFORM, i, 5, props, 5, nullptr, values);
+
+            // Skip uniforms that belong to a UBO (GL_BLOCK_INDEX != -1)
+            if (values[0] != -1 || !IsSamplerType(static_cast<GLenum>(values[1])))
+                continue;
+
+            GLenum type = static_cast<GLenum>(values[1]);
+            if (!IsSamplerType(type))
+                continue;
+
+            std::string name(values[2], '\0');
+            glGetProgramResourceName(m_RendererID, GL_UNIFORM, i, values[2], nullptr, name.data());
+            if (!name.empty() && name.back() == '\0')
+                name.pop_back();
+
+            // OpenGL reports sampler arrays as "u_Textures[0]" — strip "[0]" so Material::Set("u_Textures", ...) matches
+            size_t bracketPos = name.find('[');
+            if (bracketPos != std::string::npos)
+                name = name.substr(0, bracketPos);
+
+            uint32_t count = static_cast<uint32_t>(values[3]);
+            GLint location = values[4];
+
+            // Read the texture unit assigned via layout(binding = X)
+            GLint binding = 0;
+            if (location != -1)
+            {
+                glGetUniformiv(m_RendererID, location, &binding);
+
+                // Guarantee sampler arrays map to consecutive texture units: [binding, binding + count - 1]
+                if (count > 1)
+                {
+                    std::vector<GLint> units(count);
+                    for (uint32_t idx = 0; idx < count; ++idx)
+                        units[idx] = binding + static_cast<GLint>(idx);
+
+                    glProgramUniform1iv(m_RendererID, location, static_cast<GLsizei>(count), units.data());
+                }
+            }
+            ShaderResourceDeclaration resource;
+            resource.Name = name;
+            resource.Binding = static_cast<uint32_t>(binding);
+            resource.Count = count;
+
+            m_Resources[name] = resource;
+        }
+    }
 
     static GLenum ShaderTypeFromString(const std::string& type)
     {
@@ -19,16 +205,47 @@ namespace FlyWhale
     }
 
     OpenGLShader::OpenGLShader(const std::string& filepath)
+        : m_FilePath(filepath)
     {
         FW_PROFILE_FUNCTION();
-
-        std::string source = ReadFile(filepath);
-        auto shaderSources = PreProcess(source);
-        Compile(shaderSources);
 
         // assets/shaders/Texture.glsl
         std::filesystem::path path = filepath;
         m_Name = path.stem().string(); // Returns the file's name stripped of the extension.
+
+        std::unordered_map<GLenum, std::string> shaderSources;
+
+        if (path.extension() == ".slang")
+        {
+            ShaderCompileOptions options;
+            options.Target = ShaderTarget::GLSL_450;
+
+            auto result = ShaderCompiler::CompileFromFile(filepath, options);
+            FW_CORE_ASSERT(result.Success, "Slang shader compilation failed for: " + filepath);
+            m_Buffers = result.Reflection.Buffers;
+            m_Resources = result.Reflection.Resources;
+            for (const auto& [stage, compiled] : result.Stages)
+            {
+                FW_CORE_TRACE("=== Compiled Slang ({0}) [Stage {1}] ===\n{2}",
+                    filepath, static_cast<uint32_t>(stage), compiled.GLSLSource);
+                    
+                if (stage == ShaderStage::Vertex)
+                    shaderSources[GL_VERTEX_SHADER] = compiled.GLSLSource;
+                else if (stage == ShaderStage::Fragment)
+                    shaderSources[GL_FRAGMENT_SHADER] = compiled.GLSLSource;
+                else if (stage == ShaderStage::Compute)
+                    shaderSources[GL_COMPUTE_SHADER] = compiled.GLSLSource;
+            }
+        }
+        else
+        {
+            // Legacy #type vertex / #type fragment GLSL path
+            std::string source = ReadFile(filepath);
+            shaderSources = PreProcess(source);
+        }
+
+        Compile(shaderSources);
+        
     }
     
     OpenGLShader::OpenGLShader(const std::string& name, const std::string& vertexSrc, const std::string& fragmentSrc)
@@ -49,26 +266,11 @@ namespace FlyWhale
         glDeleteProgram(m_RendererID);
     }
 
-    std::string OpenGLShader::ReadFile(const std::string& filepath)
+    std::string OpenGLShader::ReadFile(const std::string& virtualPath)
     {
         FW_PROFILE_FUNCTION();
 
-        std::string result;
-        std::ifstream in(filepath, std::ios::in, std::ios::binary);
-        if (in)
-        {
-            in.seekg(0, std::ios::end);
-            result.resize(in.tellg());
-            in.seekg(0, std::ios::beg);
-            in.read(&result[0], result.size());
-            in.close();
-        }
-        else
-        {
-            FW_CORE_ERROR("Could not open file '{0}'", filepath);
-        }
-
-        return result;
+        return VFS::ReadText(virtualPath);
     }
 
     std::unordered_map<GLenum, std::string> OpenGLShader::PreProcess(std::string& source)
@@ -102,16 +304,14 @@ namespace FlyWhale
 
         // Get a program object.
         GLuint program = glCreateProgram();
-        FW_CORE_ASSERT(shaderSources.size() <= 2, "Only support 2 shaders for now");
-        std::array<GLenum, 2> glShaderIDs;
-        int glShaderIDIndex = 0;
+        //FW_CORE_ASSERT(shaderSources.size() <= 2, "Only support 2 shaders for now");
+        std::vector<GLuint> glShaderIDs;
+        glShaderIDs.reserve(shaderSources.size());
+
 
         // kv : key value
-        for (auto& kv : shaderSources)
+        for (const auto& [type, source] : shaderSources)
         {
-            GLenum type = kv.first;
-            const std::string& source = kv.second;
-
             // Create an empty shader handle
             GLuint shader = glCreateShader(type);
 
@@ -139,12 +339,12 @@ namespace FlyWhale
 
                 FW_CORE_ERROR("{0}", infoLog.data());
                 FW_CORE_ASSERT(false, "Shader compliation failure!");
-                break;
+                return;
             }
 
             // Attach our shaders to our program
             glAttachShader(program, shader);
-            glShaderIDs[glShaderIDIndex++] = shader;
+            glShaderIDs.push_back(shader);
         }
 
         // Link our program
@@ -163,10 +363,12 @@ namespace FlyWhale
             glGetProgramInfoLog(program, maxLength, &maxLength, &infoLog[0]);
             
             // We don't need the program anymore.
-            glDeleteProgram(program);
-            // Don't leak shaders either.
-            for (auto id : glShaderIDs)
+            for (GLuint id : glShaderIDs)
+            {
+                glDetachShader(program, id);
                 glDeleteShader(id);
+            }
+            glDeleteProgram(program);
             
 
             FW_CORE_ERROR("{0}", infoLog.data());
@@ -175,10 +377,14 @@ namespace FlyWhale
         }
 
         // Always detach shaders after a successful link.
-        for (auto id : glShaderIDs)
+        for (GLuint id : glShaderIDs)
+        {
             glDetachShader(program, id);
+            glDeleteShader(id);
+        }
         
         m_RendererID = program;
+        Reflect();
     }
 
     void OpenGLShader::Bind() const 
