@@ -1,8 +1,10 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <unordered_map>
 
+#include "FlyWhale/Core/Core.h"
 #include "FlyWhale/Math/Math.h"
 #include "ShaderUniform.h"
 
@@ -30,7 +32,7 @@ namespace FlyWhale
         virtual const std::unordered_map<std::string, ShaderBuffer>& GetShaderBuffers() const = 0;
         virtual const std::unordered_map<std::string, ShaderResourceDeclaration>& GetResources() const = 0;
 
-        static Ref<Shader> Create(const std::string& virutalPath);
+        static Ref<Shader> Create(const std::string& virtualPath);
         static Ref<Shader> Create(const std::string& name, const std::string& vertexSrc, const std::string& fragmentSrc);
     };
 
@@ -39,12 +41,14 @@ namespace FlyWhale
     public:
         void Add(const Ref<Shader>& shader);
         void Add(const std::string& name, const Ref<Shader>& shader);
-        Ref<Shader> Load(const std::string& filepath);
-        Ref<Shader> Load(const std::string& name, const std::string& filepath);
+        Ref<Shader> Load(const std::string& virtualPath);
+        Ref<Shader> Load(const std::string& name, const std::string& virtualPath);
+        Ref<Shader> GetOrLoad(const std::string& name, const std::string& virtualPath);
 
         Ref<Shader> Get(const std::string& name);
-
         bool Exists(const std::string& name) const;
+        void Remove(const std::string& name);
+        void Clear();
     private:
         std::unordered_map<std::string, Ref<Shader>> m_Shaders;
     };

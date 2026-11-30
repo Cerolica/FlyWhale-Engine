@@ -2,6 +2,9 @@
 #include <string>
 #include <unordered_map>
 
+#include "FlyWhale/Renderer/ShaderBindingRules.h"
+#include "FlyWhale/Renderer/ShaderResourceSet.h" // For ShaderResourceType & ShaderStage
+
 namespace FlyWhale
 {
 
@@ -23,36 +26,34 @@ namespace FlyWhale
     {
         std::string Name;
         ShaderUniformType Type = ShaderUniformType::None;
-        uint32_t Size = 0;
-        uint32_t Offset = 0;
-    };
-
-    enum class ShaderResourceType
-    {
-        None = 0,
-        UniformBuffer,
-        UniformBufferDynamic, // For ring-buffered per-draw data (glBindBufferRange / VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC)
-        StorageBuffer,
-        Texture2D,
-        TextureCube,
-        Sampler
+        uint32_t Offset        = 0;
+        uint32_t Size          = 0; // Total byte size in std140 (48 for mat3, stride*count for arrays)
+        uint32_t ArraySize     = 1;
+        uint32_t ArrayStride   = 0;
+        uint32_t MatrixStride  = 0; // 16 for std140 mat3/mat4
     };
 
     struct ShaderBuffer
     {
         std::string Name;
-        uint32_t Set = 0; // 0 = Global, 1 = Pass, 2 = Material, 3 = Draw
-        uint32_t Size = 0;
-        uint32_t Binding = 0;
+        uint32_t Set     = ShaderBindingRules::ToIndex(DescriptorSet::Global);
+        uint32_t Binding = InvalidBinding;
+        uint32_t Size    = 0;
+        ShaderStage Stage = ShaderStage::All;
         std::unordered_map<std::string, ShaderUniform> Uniforms;
+
+        bool IsValid() const { return Binding != InvalidBinding && Size > 0; }
     };
 
     struct ShaderResourceDeclaration
     {
         std::string Name;
-        ShaderResourceType Type = ShaderResourceType::None;
-        uint32_t Set = 0;
-        uint32_t Binding = 0;
-        uint32_t Count = 1; // > 1 for texture arrays
+        uint32_t Set     = ShaderBindingRules::ToIndex(DescriptorSet::Material);
+        uint32_t Binding = InvalidBinding;
+        uint32_t Count   = 1; // > 1 for texture arrays
+        ShaderResourceType Type = ShaderResourceType::Texture2D;
+        ShaderStage Stage       = ShaderStage::Fragment;
+
+        bool IsValid() const { return Binding != InvalidBinding && Count > 0; }
     };
 }

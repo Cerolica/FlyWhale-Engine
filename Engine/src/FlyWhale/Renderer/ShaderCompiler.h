@@ -1,7 +1,7 @@
 #pragma once
 
 #include "FlyWhale/Core/Core.h"
-#include "FlyWhale/Renderer/ShaderResourceSet.h" // For ShaderStage enum
+#include "FlyWhale/Renderer/ShaderUniform.h" // For ShaderStage enum
 
 #include <string>
 #include <vector>

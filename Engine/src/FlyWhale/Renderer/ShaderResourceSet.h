@@ -1,7 +1,6 @@
 #pragma once
 
 #include "FlyWhale/Core/Core.h"
-#include "FlyWhale/Renderer/ShaderUniform.h"
 #include "FlyWhale/Renderer/UniformBuffer.h"
 #include "FlyWhale/Renderer/Texture.h"
 
@@ -9,6 +8,17 @@
 
 namespace FlyWhale
 {
+
+    enum class ShaderResourceType
+    {
+        None = 0,
+        UniformBuffer,
+        UniformBufferDynamic, // For ring-buffered per-draw data (glBindBufferRange / VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC)
+        StorageBuffer,
+        Texture2D,
+        TextureCube,
+        Sampler
+    };
 
     enum class ShaderStage : uint32_t
     {

@@ -12,6 +12,7 @@
 #include <fstream>
 #include <filesystem>
 #include <cstdint>
+#include <cstring>
 
 #include <string>
 #include <sstream>

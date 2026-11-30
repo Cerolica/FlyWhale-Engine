@@ -1,18 +1,19 @@
 #pragma once
 
 #include "FlyWhale/Renderer/Shader.h"
-
-// TODO: REMOVE!
-typedef unsigned int GLenum;
+#include "FlyWhale/Renderer/ShaderCompiler.h"
 
 namespace FlyWhale
 {
     class OpenGLShader : public Shader
     {
     public:
-        OpenGLShader(const std::string& virutalPath);
+        OpenGLShader(const std::string& virtualPath);
         OpenGLShader(const std::string& name, const std::string& vertexSrc, const std::string& fragmentSrc);
-        virtual ~OpenGLShader();
+        virtual ~OpenGLShader() override;
+
+        OpenGLShader(const OpenGLShader&) = delete;
+        OpenGLShader& operator=(const OpenGLShader&) = delete;
 
         virtual void Bind() const override;
         virtual void Unbind() const override;
@@ -43,16 +44,18 @@ namespace FlyWhale
         void UploadUniformMat3(const std::string& name, const Matrix3& matrix);
         void UploadUniformMat4(const std::string& name, const Matrix4& matrix);
     private:
-        std::string ReadFile(const std::string& virtualPath);
-        std::unordered_map<GLenum, std::string> PreProcess(std::string& source);
-        void Compile(std::unordered_map<GLenum, std::string>& shaderSources);
-        void Reflect();
+        std::string ReadFile(const std::string& virtualPath) const;
+        std::unordered_map<ShaderStage, std::string> PreProcess(std::string& source) const;
+        bool Compile(std::unordered_map<ShaderStage, std::string>& shaderSources);
+        void Reflect(bool inferLegacySets);
+        void ReconcileSlangReflection(const ShaderReflectionData& slangReflection);
+        int32_t GetUniformLocation(const std::string& name) const;
     private:
-        uint32_t m_RendererID;
+        uint32_t m_RendererID = 0;
         std::string m_Name;
+        std::string m_VirtualFilePath;
 
-        std::string m_VirutalFilePath;
-
+        mutable std::unordered_map<std::string, int32_t> m_UniformLocationCache;
         std::unordered_map<std::string, ShaderBuffer> m_Buffers;
         std::unordered_map<std::string, ShaderResourceDeclaration> m_Resources;
     };

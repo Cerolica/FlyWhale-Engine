@@ -2,18 +2,17 @@
 #include "Shader.h"
 
 #include "Renderer.h"
-
 #include "Platform/OpenGL/OpenGLShader.h"
 
 namespace FlyWhale
 {
 
-    Ref<Shader> Shader::Create(const std::string& filepath)
+    Ref<Shader> Shader::Create(const std::string& virtualPath)
     {
         switch (Renderer::GetAPI())
         {
             case RendererAPI::API::None:     FW_CORE_ASSERT(false, "RendererAPI::None is currently not supported!"); return nullptr;
-            case RendererAPI::API::OpenGL:   return CreateRef<OpenGLShader>(filepath);  
+            case RendererAPI::API::OpenGL:   return CreateRef<OpenGLShader>(virtualPath);  
         }
 
         FW_CORE_ASSERT(false, "Unknown RendererAPI");
@@ -34,34 +33,54 @@ namespace FlyWhale
 
     void ShaderLibrary::Add(const std::string& name, const Ref<Shader>& shader)
     {
-        FW_CORE_ASSERT(!Exists(name), "Shader already exists!");
+        FW_CORE_ASSERT(shader != nullptr, "Cannot add null shader to ShaderLibrary!");
+        FW_CORE_ASSERT(!Exists(name), "Shader '{0}' already exists in ShaderLibrary!", name);
+        if (!shader)
+            return;
+
         m_Shaders[name] = shader;
     }
 
     void ShaderLibrary::Add(const Ref<Shader>& shader)
     {
-        auto& name = shader->GetName();
-        Add(name, shader);
+        FW_CORE_ASSERT(shader != nullptr, "Cannot add null shader to ShaderLibrary!");
+        if (!shader)
+            return;
+
+        Add(shader->GetName(), shader);
     }
 
-    Ref<Shader> ShaderLibrary::Load(const std::string& virutalPath)
+    Ref<Shader> ShaderLibrary::Load(const std::string& virtualPath)
     {
-        auto shader = Shader::Create(virutalPath);
+        auto shader = Shader::Create(virtualPath);
         Add(shader);
         return shader;
     }
 
-    Ref<Shader> ShaderLibrary::Load(const std::string& name, const std::string& filepath)
+    Ref<Shader> ShaderLibrary::Load(const std::string& name, const std::string& virtualPath)
     {
-        auto shader = Shader::Create(filepath);
+        auto shader = Shader::Create(virtualPath);
         Add(name, shader);
         return shader;
     }
 
+    Ref<Shader> ShaderLibrary::GetOrLoad(const std::string& name, const std::string& virtualPath)
+    {
+        if (auto existing = Get(name))
+            return existing;
+
+        return Load(name, virtualPath);
+    }
+
     Ref<Shader> ShaderLibrary::Get(const std::string& name)
     {
-        FW_CORE_ASSERT(Exists(name), "Shader not found!");
-        return m_Shaders[name];
+        auto it = m_Shaders.find(name);
+        if (it == m_Shaders.end())
+        {
+            FW_CORE_WARN("ShaderLibrary: Shader '{0}' not found!", name);
+            return nullptr;
+        }
+        return it->second;
     }
 
     bool ShaderLibrary::Exists(const std::string& name) const
@@ -69,5 +88,14 @@ namespace FlyWhale
         return m_Shaders.find(name) != m_Shaders.end();
     }
 
+    void ShaderLibrary::Remove(const std::string& name)
+    {
+        m_Shaders.erase(name);
+    }
+
+    void ShaderLibrary::Clear()
+    {
+        m_Shaders.clear();
+    }
 
 }
