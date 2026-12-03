@@ -42,7 +42,5 @@ namespace FlyWhale
 
         // Returns a RenderPass configured to draw directly to the swapchain backbuffer
         virtual Ref<RenderPass> GetRenderPass() const = 0;
-
-        static Scope<SwapChain> Create(const SwapChainSpecification& spec);
     };
 }

@@ -6,6 +6,12 @@
 namespace FlyWhale
 {
 
+    struct TextureSpecification
+    {
+        uint32_t Width;
+        uint32_t Height;
+    };
+
     class Texture : public Asset
     {
     public:
@@ -27,9 +33,5 @@ namespace FlyWhale
     public:
         static AssetType GetStaticType() { return AssetType::Texture2D; }
         virtual AssetType GetType() const override { return GetStaticType(); }
-
-        static Ref<Texture2D> Create(uint32_t width, uint32_t height);
-        static Ref<Texture2D> Create(const std::string& path);
-
     };
 }

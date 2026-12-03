@@ -1,14 +1,35 @@
 #include "fwpch.h"
 #include "OpenGLRenderCommandBuffer.h"
 
-#include "OpenGLShaderResourceSet.h"
 #include "FlyWhale/Core/Application.h"
-#include "FlyWhale/Core/Buffer.h"
-
-#include <glad/glad.h>
+#include "FlyWhale/Renderer/GraphicsDevice.h"
+#include "Platform/OpenGL/OpenGLGPUBuffer.h"
+#include "Platform/OpenGL/OpenGLRenderPipeline.h"
+#include "Platform/OpenGL/OpenGLShaderResourceSet.h"
 
 namespace FlyWhale
 {
+
+    namespace
+    {
+        GLbitfield MemoryBarrierFlagsToGL(MemoryBarrierFlags flags)
+        {
+            if (flags == MemoryBarrierFlags::All)
+                return GL_ALL_BARRIER_BITS;
+
+            GLbitfield glFlags = 0;
+            if (HasFlag(flags, MemoryBarrierFlags::VertexAttributeFetch)) glFlags |= GL_VERTEX_ATTRIB_ARRAY_BARRIER_BIT;
+            if (HasFlag(flags, MemoryBarrierFlags::IndexFetch))           glFlags |= GL_ELEMENT_ARRAY_BARRIER_BIT;
+            if (HasFlag(flags, MemoryBarrierFlags::UniformFetch))         glFlags |= GL_UNIFORM_BARRIER_BIT;
+            if (HasFlag(flags, MemoryBarrierFlags::ShaderStorage))        glFlags |= GL_SHADER_STORAGE_BARRIER_BIT;
+            if (HasFlag(flags, MemoryBarrierFlags::IndirectCommand))      glFlags |= GL_COMMAND_BARRIER_BIT;
+            if (HasFlag(flags, MemoryBarrierFlags::TextureFetch))         glFlags |= GL_TEXTURE_FETCH_BARRIER_BIT;
+            if (HasFlag(flags, MemoryBarrierFlags::ImageAccess))          glFlags |= GL_SHADER_IMAGE_ACCESS_BARRIER_BIT;
+            if (HasFlag(flags, MemoryBarrierFlags::Framebuffer))          glFlags |= GL_FRAMEBUFFER_BARRIER_BIT;
+            if (HasFlag(flags, MemoryBarrierFlags::BufferUpdate))         glFlags |= GL_BUFFER_UPDATE_BARRIER_BIT;
+            return glFlags;
+        }
+    }
 
     static GLenum ShaderDataTypeToOpenGLBaseType(ShaderDataType type)
     {
@@ -30,25 +51,21 @@ namespace FlyWhale
         return 0;
     }
 
-    OpenGLRenderCommandBuffer::OpenGLRenderCommandBuffer(size_t pageSize)
-        : m_DefaultPageSize(AlignUp(pageSize, kAlignment))
+    OpenGLRenderCommandBuffer::OpenGLRenderCommandBuffer(
+        const std::string& debugName, 
+        size_t pageSize)
+        : m_DebugName(debugName)
+        , m_DefaultPageSize(AlignUp(std::max<size_t>(pageSize, 64 * 1024), kAlignment))
     {
         // Pre-allocate the first 1 MB page upfront so normal frames do zero allocations
         CommandPage initialPage;
-        initialPage.Data = static_cast<uint8_t*>(::operator new(m_DefaultPageSize, std::align_val_t{ kAlignment}));
+        initialPage.Data = 
+            static_cast<uint8_t*>(::operator new(
+                m_DefaultPageSize, 
+                std::align_val_t{ kAlignment}));
         initialPage.Capacity = m_DefaultPageSize;
         m_Pages.push_back(initialPage);
     }
-
-    /*
-    OpenGLRenderCommandBuffer::OpenGLRenderCommandBuffer(const std::string& debugName, uint32_t bufferSize)
-        : m_DebugName(debugName), m_CommandBufferSize(bufferSize)
-    {
-        m_CommandBuffer = new uint8_t[m_CommandBufferSize];
-        m_CommandBufferPtr = m_CommandBuffer;
-        memset(m_CommandBuffer, 0, m_CommandBufferSize);
-    }
-    */
 
     OpenGLRenderCommandBuffer::~OpenGLRenderCommandBuffer()
     {
@@ -65,7 +82,9 @@ namespace FlyWhale
     void OpenGLRenderCommandBuffer::Begin()
     {
         FW_PROFILE_FUNCTION();
-        FW_CORE_ASSERT(!m_IsRecording, "CommandBuffer::Begin() called while already recording!");
+        FW_CORE_ASSERT(
+            !m_IsRecording, 
+            "CommandBuffer::Begin() called while already recording!");
 
         // If the previous frame recorded commands but never submitted them, clean them up first
         if (m_HasUnsubmittedCommands)
@@ -74,12 +93,12 @@ namespace FlyWhale
         // O(1) reset: keep all previously allocated pages warm in memory for reuse
         for (CommandPage& page : m_Pages)
         {
-            page.Offset = 0;
+            page.Offset       = 0;
             page.CommandCount = 0;
         }
 
         m_ActivePageIndex = 0;
-        m_IsRecording = true;
+        m_IsRecording     = true;
     }
 
     void OpenGLRenderCommandBuffer::End()
@@ -94,7 +113,6 @@ namespace FlyWhale
         const size_t totalNeeded = sizeof(CommandHeader) + alignedPayloadSize;
 
         CommandPage* page = &m_Pages[m_ActivePageIndex];
-
         // If this command won't fit in the current page, move to (or allocate) the next page
         if (page->Offset + totalNeeded > page->Capacity)
             page = &AcquireNextPage(totalNeeded);
@@ -124,19 +142,23 @@ namespace FlyWhale
             CommandPage& nextPage = m_Pages[m_ActivePageIndex];
             if (nextPage.Capacity >= minimumRequiredBytes)
             {
-                nextPage.Offset = 0;
+                nextPage.Offset       = 0;
                 nextPage.CommandCount = 0;
                 return nextPage;
             }
         }    
         
         // Otherwise, allocate a new page (at least 1 MB, or larger if a single command is huge)
-        const size_t newCapacity = AlignUp(std::max(m_DefaultPageSize, minimumRequiredBytes), kAlignment);
+        const size_t newCapacity = AlignUp(
+            std::max(m_DefaultPageSize, minimumRequiredBytes), 
+            kAlignment);
 
         CommandPage newPage;
-        newPage.Data = static_cast<uint8_t*>(::operator new(newCapacity, std::align_val_t{ kAlignment }));
-        newPage.Capacity = newCapacity;
-        newPage.Offset = 0;
+        newPage.Data         = static_cast<uint8_t*>(::operator new(
+            newCapacity, 
+            std::align_val_t{ kAlignment }));
+        newPage.Capacity     = newCapacity;
+        newPage.Offset       = 0;
         newPage.CommandCount = 0;
 
         m_Pages.push_back(newPage);
@@ -144,11 +166,15 @@ namespace FlyWhale
         return m_Pages.back();
     }
 
-    void OpenGLRenderCommandBuffer::Submit()
-    {
-        FW_CORE_ASSERT(!m_IsRecording, "Cannot Submit() a command buffer that is still recording! Call End() first.");
+    void OpenGLRenderCommandBuffer::Execute()
+    {   
+        FW_PROFILE_FUNCTION();
+        FW_CORE_ASSERT(
+            !m_IsRecording, 
+            "Cannot Submit() a command buffer that is still recording! Call End() "
+            "first.");
 
-        for (size_t pageIndex = 0; pageIndex <= m_ActivePageIndex; pageIndex++)
+        for (size_t pageIndex = 0; pageIndex <= m_ActivePageIndex; ++pageIndex)
         {
             CommandPage& page = m_Pages[pageIndex];
             uint8_t* ptr = page.Data;
@@ -165,11 +191,11 @@ namespace FlyWhale
                 ptr += header->AlignedPayloadSize;
             }
 
-            page.Offset = 0;
+            page.Offset       = 0;
             page.CommandCount = 0;
         }
 
-        m_ActivePageIndex = 0;
+        m_ActivePageIndex        = 0;
         m_HasUnsubmittedCommands = false;
     }
 
@@ -178,12 +204,12 @@ namespace FlyWhale
         if (!m_HasUnsubmittedCommands) 
             return;
         
-        for (size_t pageIndex = 0; pageIndex <= m_ActivePageIndex; pageIndex++)
+        for (size_t pageIndex = 0; pageIndex <= m_ActivePageIndex; ++pageIndex)
         {
             CommandPage& page = m_Pages[pageIndex];
-            uint8_t* ptr = page.Data;
+            uint8_t* ptr      = page.Data;
 
-            for (uint32_t i = 0; i < page.CommandCount; i++)
+            for (uint32_t i = 0; i < page.CommandCount; ++i)
             {
                 const auto* header = reinterpret_cast<const CommandHeader*>(ptr);
                 ptr += sizeof(CommandHeader);
@@ -194,16 +220,23 @@ namespace FlyWhale
                 ptr += header->AlignedPayloadSize;
             }
 
-            page.Offset = 0;
+            page.Offset       = 0;
             page.CommandCount = 0;
         }
 
-        m_ActivePageIndex = 0;
+        m_ActivePageIndex        = 0;
         m_HasUnsubmittedCommands = false;
     }
 
+    // ------------------------------------------------------------------------
+    // Render Pass Scope & Dynamic Viewport / Scissor
+    // ------------------------------------------------------------------------
     void OpenGLRenderCommandBuffer::BeginRenderPass(const Ref<RenderPass>& renderPass)
     {
+        FW_CORE_ASSERT(
+            renderPass != nullptr, 
+            "BeginRenderPass requires a valid RenderPass!");
+
         Record([this, renderPass]()
         {
             m_ActiveRenderPass = renderPass;
@@ -217,7 +250,6 @@ namespace FlyWhale
                 spec.TargetFramebuffer->Bind();
                 targetWidth  = spec.TargetFramebuffer->GetSpecification().Width;
                 targetHeight = spec.TargetFramebuffer->GetSpecification().Height;
-                glEnable(GL_DEPTH_TEST);
             }
             else
             {
@@ -225,21 +257,33 @@ namespace FlyWhale
                 glBindFramebuffer(GL_FRAMEBUFFER, 0);
                 targetWidth  = Application::Get().GetWindow().GetWidth();
                 targetHeight = Application::Get().GetWindow().GetHeight();
-                glDisable(GL_DEPTH_TEST);
             }
 
-            // Always reset viewport & scissor to the new render target's full bounds
+            // Reset scissor and set default full-target viewport (depth/blend/cull 
+            // belong to RenderPipeline!)
             glDisable(GL_SCISSOR_TEST);
-            glViewport(0, 0, static_cast<GLsizei>(targetWidth), static_cast<GLsizei>(targetHeight));
+            glViewport(
+                0, 
+                0, 
+                static_cast<GLsizei>(targetWidth), 
+                static_cast<GLsizei>(targetHeight));
 
             GLbitfield clearMask = 0;
             if (spec.ColorLoadOp == AttachmentLoadOp::Clear)
             {
-                glClearColor(spec.ClearColor.r, spec.ClearColor.g, spec.ClearColor.b, spec.ClearColor.a);
+                glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+                glClearColor(
+                    spec.ClearColor.r, 
+                    spec.ClearColor.g, 
+                    spec.ClearColor.b, 
+                    spec.ClearColor.a);
                 clearMask |= GL_COLOR_BUFFER_BIT;
             }
             if (spec.DepthLoadOp == AttachmentLoadOp::Clear)
             {
+                // glClear respects glDepthMask; ensure depth writes are enabled before
+                // clearing
+                glDepthMask(GL_TRUE);
                 glClearDepth(spec.ClearDepth);
                 clearMask |= GL_DEPTH_BUFFER_BIT;
             }
@@ -254,25 +298,15 @@ namespace FlyWhale
         Record([this]()
         {
             glDisable(GL_SCISSOR_TEST);
-            glEnable(GL_DEPTH_TEST);
 
-            if (m_ActiveRenderPass && m_ActiveRenderPass->GetSpecification().TargetFramebuffer)
-            {
+            if (m_ActiveRenderPass && 
+                m_ActiveRenderPass->GetSpecification().TargetFramebuffer)
                 m_ActiveRenderPass->GetSpecification().TargetFramebuffer->Unbind();
-            }
-            m_ActiveRenderPass = nullptr;
-            m_BoundPipeline = nullptr;
-            m_BoundIndexBuffer = nullptr;
-        });
-    }
 
-    void OpenGLRenderCommandBuffer::SetViewport(uint32_t x, uint32_t y, uint32_t width, uint32_t height)
-    {
-        Record([this, x, y, width, height]()
-        {
-            uint32_t targetHeight = GetActiveRenderTargetHeight();
-            int32_t glY = static_cast<int32_t>(targetHeight) - static_cast<int32_t>(y + height);
-            glViewport(static_cast<GLint>(x), glY, static_cast<GLsizei>(width), static_cast<GLsizei>(height));
+            m_ActiveRenderPass = nullptr;
+            m_BoundPipeline    = nullptr;
+            m_BoundVAO         = 0;
+            m_BoundIndexBuffer = nullptr;
         });
     }
 
@@ -284,17 +318,40 @@ namespace FlyWhale
             if (spec.TargetFramebuffer)
                 return spec.TargetFramebuffer->GetSpecification().Height;
         }
-
         // Fallback to the main window / swapchain height
         return Application::Get().GetWindow().GetHeight();
+    }
+
+    void OpenGLRenderCommandBuffer::SetViewport(
+        uint32_t x, 
+        uint32_t y, 
+        uint32_t width, 
+        uint32_t height, 
+        float minDepth, 
+        float maxDepth)
+    {
+        Record([this, x, y, width, height, minDepth, maxDepth]()
+        {
+            // Flip Y from top-left engine coordinates (Vulkan/DX12 convention) to 
+            // bottom-left OpenGL coordinates
+            const float targetHeight = static_cast<float>(GetActiveRenderTargetHeight());
+            const float glY          = targetHeight - (y + height);
+
+            glViewport(
+                static_cast<GLint>(x),
+                static_cast<GLint>(glY),
+                static_cast<GLsizei>(width),
+                static_cast<GLsizei>(height));
+            glDepthRangef(minDepth, maxDepth);
+        });
     }
 
     void OpenGLRenderCommandBuffer::SetScissor(uint32_t x, uint32_t y, uint32_t width, uint32_t height)
     {
         Record([this, x, y, width, height]()
         {
-            uint32_t targetHeight = GetActiveRenderTargetHeight();
-            int32_t glY = static_cast<int32_t>(targetHeight) - static_cast<int32_t>(y + height);
+            const uint32_t targetHeight = GetActiveRenderTargetHeight();
+            const int32_t  glY          = static_cast<int32_t>(targetHeight) - static_cast<int32_t>(y + height);
 
             glEnable(GL_SCISSOR_TEST);
             glScissor(static_cast<GLint>(x), glY, static_cast<GLsizei>(width), static_cast<GLsizei>(height));
@@ -309,68 +366,43 @@ namespace FlyWhale
         });
     }
 
+    // ------------------------------------------------------------------------
+    // Pipeline, Descriptor Sets, Materials & Push Constants
+    // ------------------------------------------------------------------------
     void OpenGLRenderCommandBuffer::BindPipeline(const Ref<RenderPipeline>& pipeline)
     {
+        FW_CORE_ASSERT(pipeline != nullptr, "Cannot bind null RenderPipeline!");
+
         Record([this, pipeline]()
         {
-            m_BoundPipeline = pipeline;
-            pipeline->Bind();
+            auto glPipeline = std::static_pointer_cast<OpenGLRenderPipeline>(pipeline);
+            if (m_BoundPipeline == glPipeline)
+                return;
+
+            m_BoundPipeline  = glPipeline;
+            m_BoundVAO       = glPipeline->GetVertexArrayID();
+            m_ActiveTopology = glPipeline->GetGLTopology();
+
+            glPipeline->Bind();
         });
     }
 
     void OpenGLRenderCommandBuffer::BindMaterial(const Ref<Material>& material)
     {
+        FW_CORE_ASSERT(material != nullptr, "Cannot bind null Material!");
+
         Record([material]()
         {
             material->Bind();
         });
     }
 
-    void OpenGLRenderCommandBuffer::BindVertexBuffer(const Ref<VertexBuffer>& vertexBuffer)
+    void OpenGLRenderCommandBuffer::BindShaderResourceSet(
+        uint32_t setIndex,
+        const Ref<ShaderResourceSet>& resourceSet)
     {
-        Record([this, vertexBuffer]()
-        {
-            vertexBuffer->Bind();
+        FW_CORE_ASSERT(resourceSet != nullptr, "Cannot bind null ShaderResourceSet!");
 
-            FW_CORE_ASSERT(m_BoundPipeline, "BindPipeline must be called before BindVertexBuffer!");
-            const auto& layout = m_BoundPipeline->GetSpecification().Layout;
-
-            uint32_t index = 0;
-            for (const auto& element : layout)
-            {
-                glEnableVertexAttribArray(index);
-                glVertexAttribPointer(
-                    index,
-                    element.GetComponentCount(),
-                    ShaderDataTypeToOpenGLBaseType(element.Type),
-                    element.Normalized ? GL_TRUE : GL_FALSE,
-                    layout.GetStride(),
-                    reinterpret_cast<const void*>(static_cast<uintptr_t>(element.Offset))
-                );
-                index++;
-            }
-
-            // Disable any leftover vertex attributes from a previous pipeline (e.g., UI 12 -> 2D 5)
-            for (uint32_t i = index; i < m_EnabledVertexAttribCount; ++i)
-            {
-                glDisableVertexAttribArray(i);
-            }
-            m_EnabledVertexAttribCount = index;
-        });
-    }
-
-    void OpenGLRenderCommandBuffer::BindIndexBuffer(const Ref<IndexBuffer>& indexBuffer)
-    {
-        Record([this, indexBuffer]()
-        {
-            m_BoundIndexBuffer = indexBuffer;
-            indexBuffer->Bind();
-        });
-    }
-
-    void OpenGLRenderCommandBuffer::BindShaderResourceSet(uint32_t setIndex, 
-                                                          const Ref<ShaderResourceSet>& resourceSet)
-    {
         Record([setIndex, resourceSet]()
         {
             auto glSet = std::static_pointer_cast<OpenGLShaderResourceSet>(resourceSet);
@@ -378,66 +410,403 @@ namespace FlyWhale
         });
     }
 
-    void OpenGLRenderCommandBuffer::BindUniformBuffer(const Ref<UniformBuffer>& uniformBuffer, uint32_t binding) 
+    void OpenGLRenderCommandBuffer::PushConstants(
+        ShaderStage /*stage*/, 
+        uint32_t offset, 
+        uint32_t size, 
+        const void* data)
     {
-        Record([uniformBuffer, binding]()
+        FW_CORE_ASSERT(
+            data != nullptr && size > 0, 
+            "PushConstants requires valid non-empty data!");
+        FW_CORE_ASSERT(
+            offset + size <= kMaxPushConstantBytes,
+            "PushConstants out of range (offset={0}, size={1}, max={2})!", 
+            offset, size, kMaxPushConstantBytes);
+
+        // Copy raw bytes inline into the command buffer's 16-byte aligned page (ZERO heap allocations!)
+        struct PushConstantPayload
         {
-            uniformBuffer->Bind(binding);
+            uint32_t Offset;
+            uint32_t Size;
+            uint8_t  Bytes[kMaxPushConstantBytes];
+        };
+
+        PushConstantPayload payload{};
+        payload.Offset = offset;
+        payload.Size   = size;
+        std::memcpy(payload.Bytes, data, size);
+
+        Record([this, payload]()
+        {
+            std::memcpy(m_PushConstantStaging.data() + payload.Offset, payload.Bytes, payload.Size);
+            m_PushConstantHighWater = std::max(m_PushConstantHighWater, payload.Offset + payload.Size);
+            m_PushConstantsDirty    = true;
         });
     }
 
-    void OpenGLRenderCommandBuffer::BindUniformBufferRange(const Ref<UniformBuffer>& uniformBuffer,
-                                                           uint32_t binding,
-                                                           uint32_t offset,
-                                                           uint32_t size) 
+    void OpenGLRenderCommandBuffer::FlushPushConstantsIfDirty()
     {
-        Record([uniformBuffer, binding, offset, size]()
+        if (!m_PushConstantsDirty || m_PushConstantHighWater == 0)
+            return;
+
+        // Sub-allocate an aligned slice from GraphicsDevice's per-frame ring UBO and 
+        // bind to slot 15
+        BufferAllocation slice = 
+            GraphicsDevice::Get().AllocateDynamicUniform(m_PushConstantHighWater);
+        if (slice.IsValid())
         {
-            uniformBuffer->BindRange(binding, offset, size);
+            std::memcpy(
+                slice.MappedData, 
+                m_PushConstantStaging.data(), 
+                m_PushConstantHighWater);
+            auto glBuffer = std::static_pointer_cast<OpenGLGPUBuffer>(slice.Buffer);
+            glBindBufferRange(
+                GL_UNIFORM_BUFFER,
+                kPushConstantUBOBinding,
+                glBuffer->GetRendererID(),
+                static_cast<GLintptr>(slice.Offset),
+                static_cast<GLsizeiptr>(slice.Size)
+            );
+        }
+
+        m_PushConstantsDirty = false;
+    }
+
+    // ------------------------------------------------------------------------
+    // Unified Vertex & Index Buffer Bindings (DSA VAO Slot Binding)
+    // ------------------------------------------------------------------------
+    void OpenGLRenderCommandBuffer::BindVertexBuffer(
+        const Ref<GPUBuffer>& vertexBuffer,
+        uint32_t bindingSlot,
+        uint64_t offset)
+    {
+        FW_CORE_ASSERT(
+            vertexBuffer != nullptr, 
+            "Cannot bind null vertex GPUBuffer!");
+        FW_CORE_ASSERT(
+            HasFlag(vertexBuffer->GetUsage(), BufferUsage::Vertex),
+            "Buffer '{0}' was not created with BufferUsage::Vertex!", 
+            vertexBuffer->GetDebugName());
+
+        Record([this, vertexBuffer, bindingSlot, offset]()
+        {
+            FW_CORE_ASSERT(m_BoundPipeline != nullptr && m_BoundVAO != 0,
+                "BindPipeline() must be called before BindVertexBuffer()!");
+
+            auto glBuffer = std::static_pointer_cast<OpenGLGPUBuffer>(vertexBuffer);
+            const uint32_t stride = (vertexBuffer->GetStride() > 0)
+                ? vertexBuffer->GetStride()
+                : m_BoundPipeline->GetBindingStride(bindingSlot);
+
+            // Single DSA call attaches the buffer to the VAO slot without touching 
+            // attribute formats
+            glVertexArrayVertexBuffer(
+                m_BoundVAO,
+                bindingSlot,
+                glBuffer->GetRendererID(),
+                static_cast<GLintptr>(offset),
+                static_cast<GLsizei>(stride)
+            );
         });
     }
 
-    void OpenGLRenderCommandBuffer::SetUniformBufferData(const Ref<UniformBuffer>& uniformBuffer,
-                                                         const void* data,
-                                                         uint32_t size,
-                                                         uint32_t offset) 
+    void OpenGLRenderCommandBuffer::BindIndexBuffer(
+        const Ref<GPUBuffer>& indexBuffer,
+        IndexType indexType,
+        uint64_t offset)
     {
-        FW_CORE_ASSERT(data && size > 0, "Invalid uniform buffer data!");
-        FW_CORE_ASSERT(offset + size <= uniformBuffer->GetSize(), "Uniform buffer write out of bounds!");
-        
-        // Deep-copy into an owning buffer so the caller's stack memory can safely go out of scope.
-        // Note: std::shared_ptr or a custom move-only lambda capture is needed if ScopedBuffer is non-copyable.
+        FW_CORE_ASSERT(indexBuffer != nullptr, "Cannot bind null index GPUBuffer!");
+        FW_CORE_ASSERT(HasFlag(indexBuffer->GetUsage(), BufferUsage::Index),
+            "Buffer '{0}' was not created with BufferUsage::Index!", indexBuffer->GetDebugName());
 
-        Record([uniformBuffer, buf = ScopedBuffer(Buffer::Copy(data, size)), offset]() mutable
+        Record([this, indexBuffer, indexType, offset]()
         {
-            uniformBuffer->SetData(buf.Data(), static_cast<uint32_t>(buf.Size()), offset);
+            FW_CORE_ASSERT(m_BoundPipeline != nullptr && m_BoundVAO != 0,
+                "BindPipeline() must be called before BindIndexBuffer()!");
+
+            m_BoundIndexBuffer     = indexBuffer;
+            m_BoundIndexType       = indexType;
+            m_BoundIndexByteOffset = offset;
+
+            auto glBuffer = std::static_pointer_cast<OpenGLGPUBuffer>(indexBuffer);
+            glVertexArrayElementBuffer(m_BoundVAO, glBuffer->GetRendererID());
         });
     }
 
+    // ------------------------------------------------------------------------
+    // Direct, Instanced & GPU-Driven Indirect Draw Commands
+    // ------------------------------------------------------------------------
+    void OpenGLRenderCommandBuffer::Draw(uint32_t vertexCount, uint32_t firstVertex)
+    {
+        Record([this, vertexCount, firstVertex]()
+        {
+            FW_CORE_ASSERT(
+                m_BoundPipeline != nullptr, 
+                "BindPipeline() must be called before Draw()!");
+            FlushPushConstantsIfDirty();
 
-    void OpenGLRenderCommandBuffer::DrawIndexed(uint32_t indexCount, uint32_t firstIndex, int32_t vertexOffset)
+            glDrawArrays(
+                m_ActiveTopology,
+                static_cast<GLint>(firstVertex),
+                static_cast<GLsizei>(vertexCount)
+            );
+        });
+    }
+
+    void OpenGLRenderCommandBuffer::DrawIndexed(
+        uint32_t indexCount, 
+        uint32_t firstIndex, 
+        int32_t vertexOffset)
     {
         Record([this, indexCount, firstIndex, vertexOffset]()
         {
-            uint32_t count = indexCount ? indexCount : m_BoundIndexBuffer->GetCount();
-            const void* indexOffset = reinterpret_cast<const void*>(static_cast<uintptr_t>(firstIndex * sizeof(uint32_t)));
+            FW_CORE_ASSERT(
+                m_BoundPipeline != nullptr, 
+                "BindPipeline() must be called before DrawIndexed()!");
+            FW_CORE_ASSERT(
+                m_BoundIndexBuffer != nullptr, 
+                "BindIndexBuffer() must be called before DrawIndexed()!");
+            FlushPushConstantsIfDirty();
+
+            const uint32_t indexStride = GetIndexTypeSize(m_BoundIndexType);
+            const GLenum   glIndexType = (m_BoundIndexType == IndexType::UInt16) 
+                ? GL_UNSIGNED_SHORT 
+                : GL_UNSIGNED_INT;
+            const uint32_t count = (indexCount > 0)
+                ? indexCount
+                : static_cast<uint32_t>(
+                    (m_BoundIndexBuffer->GetSize() - m_BoundIndexByteOffset) / indexStride);
+
+            const uintptr_t byteOffset = 
+                static_cast<uintptr_t>(
+                    m_BoundIndexByteOffset + static_cast<uint64_t>(firstIndex) * indexStride);
+            const void* indexPtr = reinterpret_cast<const void*>(byteOffset);
 
             if (vertexOffset == 0)
-                glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_INT, indexOffset);
+            {
+                glDrawElements(
+                    m_ActiveTopology, 
+                    static_cast<GLsizei>(count), 
+                    glIndexType, 
+                    indexPtr);
+            }
             else
-                glDrawElementsBaseVertex(GL_TRIANGLES, count, GL_UNSIGNED_INT, indexOffset, vertexOffset);
+            {
+                glDrawElementsBaseVertex(
+                    m_ActiveTopology,
+                    static_cast<GLsizei>(count),
+                    glIndexType,
+                    indexPtr,
+                    vertexOffset
+                );
+            }
         });
     }
 
-    void OpenGLRenderCommandBuffer::DrawIndexed(const Ref<RenderPipeline>& pipeline,
-                                                const Ref<VertexBuffer>& vertexBuffer,
-                                                const Ref<IndexBuffer>& indexBuffer,
-                                                uint32_t indexCount,
-                                                uint32_t baseVertex)
+    void OpenGLRenderCommandBuffer::DrawInstanced(
+        uint32_t vertexCount, 
+        uint32_t instanceCount,
+        uint32_t firstVertex, 
+        uint32_t firstInstance)
     {
-        BindPipeline(pipeline);
-        BindVertexBuffer(vertexBuffer);
-        BindIndexBuffer(indexBuffer);
-        DrawIndexed(indexCount, 0, static_cast<uint32_t>(baseVertex));
+        Record([this, vertexCount, instanceCount, firstVertex, firstInstance]()
+        {
+            FW_CORE_ASSERT(
+                m_BoundPipeline != nullptr, 
+                "BindPipeline() must be called before DrawInstanced()!");
+            FlushPushConstantsIfDirty();
+
+            glDrawArraysInstancedBaseInstance(
+                m_ActiveTopology,
+                static_cast<GLint>(firstVertex),
+                static_cast<GLsizei>(vertexCount),
+                static_cast<GLsizei>(instanceCount),
+                firstInstance
+            );
+        });
+    }
+
+    void OpenGLRenderCommandBuffer::DrawIndexedInstanced(
+        uint32_t indexCount, 
+        uint32_t instanceCount,
+        uint32_t firstIndex, 
+        int32_t vertexOffset,
+        uint32_t firstInstance)
+    {
+        Record([this, indexCount, instanceCount, 
+                firstIndex, vertexOffset, firstInstance]()
+        {
+            FW_CORE_ASSERT(
+                m_BoundPipeline != nullptr, 
+                "BindPipeline() must be called before DrawIndexedInstanced()!");
+            FW_CORE_ASSERT(
+                m_BoundIndexBuffer != nullptr, 
+                "BindIndexBuffer() must be called before DrawIndexedInstanced()!");
+            FlushPushConstantsIfDirty();
+
+            const uint32_t indexStride = GetIndexTypeSize(m_BoundIndexType);
+            const GLenum   glIndexType = (m_BoundIndexType == IndexType::UInt16) 
+                ? GL_UNSIGNED_SHORT 
+                : GL_UNSIGNED_INT;
+            const uintptr_t byteOffset = static_cast<uintptr_t>(
+                m_BoundIndexByteOffset + 
+                static_cast<uint64_t>(firstIndex) * indexStride);
+            const void* indexPtr = reinterpret_cast<const void*>(byteOffset);
+
+            glDrawElementsInstancedBaseVertexBaseInstance(
+                m_ActiveTopology,
+                static_cast<GLsizei>(indexCount),
+                glIndexType,
+                indexPtr,
+                static_cast<GLsizei>(instanceCount),
+                vertexOffset,
+                firstInstance
+            );
+        });
+    }
+
+    void OpenGLRenderCommandBuffer::DrawIndirect(
+        const Ref<GPUBuffer>& indirectBuffer, 
+        uint64_t offset,
+        uint32_t drawCount, 
+        uint32_t stride)
+    {
+        FW_CORE_ASSERT(
+            indirectBuffer != nullptr, 
+            "DrawIndirect requires a valid indirect GPUBuffer!");
+        FW_CORE_ASSERT(
+            HasFlag(indirectBuffer->GetUsage(), BufferUsage::Indirect),
+            "Buffer '{0}' was not created with BufferUsage::Indirect!", 
+            indirectBuffer->GetDebugName());
+
+        Record([this, indirectBuffer, offset, drawCount, stride]()
+        {
+            FW_CORE_ASSERT(
+                m_BoundPipeline != nullptr, 
+                "BindPipeline() must be called before DrawIndirect()!");
+            FlushPushConstantsIfDirty();
+
+            auto glIndirect = std::static_pointer_cast<OpenGLGPUBuffer>(indirectBuffer);
+            glBindBuffer(GL_DRAW_INDIRECT_BUFFER, glIndirect->GetRendererID());
+
+            glMultiDrawArraysIndirect(
+                m_ActiveTopology,
+                reinterpret_cast<const void*>(static_cast<uintptr_t>(offset)),
+                static_cast<GLsizei>(drawCount),
+                static_cast<GLsizei>(stride)
+            );
+        });
+    }
+
+    void OpenGLRenderCommandBuffer::DrawIndexedIndirect(
+        const Ref<GPUBuffer>& indirectBuffer, 
+        uint64_t offset,
+        uint32_t drawCount, 
+        uint32_t stride)
+    {
+        FW_CORE_ASSERT(
+            indirectBuffer != nullptr, 
+            "DrawIndexedIndirect requires a valid indirect GPUBuffer!");
+        FW_CORE_ASSERT(
+            HasFlag(indirectBuffer->GetUsage(), BufferUsage::Indirect),
+            "Buffer '{0}' was not created with BufferUsage::Indirect!", 
+            indirectBuffer->GetDebugName());
+
+        Record([this, indirectBuffer, offset, drawCount, stride]()
+        {
+            FW_CORE_ASSERT(
+                m_BoundPipeline != nullptr, 
+                "BindPipeline() must be called before DrawIndexedIndirect()!");
+            FW_CORE_ASSERT(
+                m_BoundIndexBuffer != nullptr, 
+                "BindIndexBuffer() must be called before DrawIndexedIndirect()!");
+            FlushPushConstantsIfDirty();
+
+            const GLenum glIndexType = (m_BoundIndexType == IndexType::UInt16) 
+                ? GL_UNSIGNED_SHORT 
+                : GL_UNSIGNED_INT;
+            auto glIndirect = std::static_pointer_cast<OpenGLGPUBuffer>(indirectBuffer);
+            glBindBuffer(GL_DRAW_INDIRECT_BUFFER, glIndirect->GetRendererID());
+
+            glMultiDrawElementsIndirect(
+                m_ActiveTopology,
+                glIndexType,
+                reinterpret_cast<const void*>(static_cast<uintptr_t>(offset)),
+                static_cast<GLsizei>(drawCount),
+                static_cast<GLsizei>(stride)
+            );
+        });
+    }
+
+    // ------------------------------------------------------------------------
+    // Compute Dispatch & Pipeline Memory Barriers
+    // ------------------------------------------------------------------------
+    void OpenGLRenderCommandBuffer::Dispatch(
+        uint32_t groupCountX, 
+        uint32_t groupCountY, 
+        uint32_t groupCountZ)
+    {
+        Record([this, groupCountX, groupCountY, groupCountZ]()
+        {
+            FlushPushConstantsIfDirty();
+            glDispatchCompute(groupCountX, groupCountY, groupCountZ);
+        });
+    }
+
+    void OpenGLRenderCommandBuffer::DispatchIndirect(
+        const Ref<GPUBuffer>& indirectBuffer, 
+        uint64_t offset)
+    {
+        FW_CORE_ASSERT(
+            indirectBuffer != nullptr, 
+            "DispatchIndirect requires a valid indirect GPUBuffer!");
+        FW_CORE_ASSERT(
+            HasFlag(indirectBuffer->GetUsage(), BufferUsage::Indirect),
+            "Buffer '{0}' was not created with BufferUsage::Indirect!", 
+            indirectBuffer->GetDebugName());
+
+        Record([this, indirectBuffer, offset]()
+        {
+            FlushPushConstantsIfDirty();
+            auto glIndirect = std::static_pointer_cast<OpenGLGPUBuffer>(indirectBuffer);
+            glBindBuffer(GL_DISPATCH_INDIRECT_BUFFER, glIndirect->GetRendererID());
+            glDispatchComputeIndirect(static_cast<GLintptr>(offset));
+        });
+    }
+
+    void OpenGLRenderCommandBuffer::PipelineBarrier(MemoryBarrierFlags barriers)
+    {
+        Record([barriers]()
+        {
+            const GLbitfield glBarriers = MemoryBarrierFlagsToGL(barriers);
+            if (glBarriers != 0)
+                glMemoryBarrier(glBarriers);
+        });
+    }
+
+    // ------------------------------------------------------------------------
+    // GPU Debug Markers
+    // ------------------------------------------------------------------------
+    void OpenGLRenderCommandBuffer::BeginDebugGroup(const std::string& name)
+    {
+        Record([name]()
+        {
+            if (glPushDebugGroup != nullptr)
+                glPushDebugGroup(
+                    GL_DEBUG_SOURCE_APPLICATION, 
+                    0, 
+                    static_cast<GLsizei>(name.size()), 
+                    name.c_str());
+        });
+    }
+
+    void OpenGLRenderCommandBuffer::EndDebugGroup()
+    {
+        Record([]()
+        {
+            if (glPopDebugGroup != nullptr)
+                glPopDebugGroup();
+        });
     }
 }

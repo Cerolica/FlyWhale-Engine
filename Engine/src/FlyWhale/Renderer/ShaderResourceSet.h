@@ -48,8 +48,6 @@ namespace FlyWhale
     public:
         virtual ~ShaderResourceSetLayout() = default;
         virtual const ShaderResourceSetLayoutSpecification& GetSpecification() const = 0;
-
-        static Ref<ShaderResourceSetLayout> Create(const ShaderResourceSetLayoutSpecification& spec);
     };
 
     class ShaderResourceSet
@@ -71,7 +69,5 @@ namespace FlyWhale
 
         virtual void Bind(uint32_t setIndex) const = 0;
         virtual const Ref<ShaderResourceSetLayout>& GetLayout() const = 0;
-
-        static Ref<ShaderResourceSet> Create(const Ref<ShaderResourceSetLayout>& layout);
     };
 }

@@ -2,34 +2,11 @@
 #include "Shader.h"
 
 #include "Renderer.h"
+#include "GraphicsDevice.h"
 #include "Platform/OpenGL/OpenGLShader.h"
 
 namespace FlyWhale
 {
-
-    Ref<Shader> Shader::Create(const std::string& virtualPath)
-    {
-        switch (Renderer::GetAPI())
-        {
-            case RendererAPI::API::None:     FW_CORE_ASSERT(false, "RendererAPI::None is currently not supported!"); return nullptr;
-            case RendererAPI::API::OpenGL:   return CreateRef<OpenGLShader>(virtualPath);  
-        }
-
-        FW_CORE_ASSERT(false, "Unknown RendererAPI");
-        return nullptr;
-    }
-
-    Ref<Shader> Shader::Create(const std::string& name, const std::string& vertexSrc, const std::string& fragmentSrc)
-    {
-        switch (Renderer::GetAPI())
-        {
-            case RendererAPI::API::None:     FW_CORE_ASSERT(false, "RendererAPI::None is currently not supported!"); return nullptr;
-            case RendererAPI::API::OpenGL:   return CreateRef<OpenGLShader>(name, vertexSrc, fragmentSrc);  
-        }
-
-        FW_CORE_ASSERT(false, "Unknown RendererAPI");
-        return nullptr;
-    }
 
     void ShaderLibrary::Add(const std::string& name, const Ref<Shader>& shader)
     {
@@ -52,14 +29,14 @@ namespace FlyWhale
 
     Ref<Shader> ShaderLibrary::Load(const std::string& virtualPath)
     {
-        auto shader = Shader::Create(virtualPath);
+        auto shader = GraphicsDevice::Get().CreateShader(virtualPath);
         Add(shader);
         return shader;
     }
 
     Ref<Shader> ShaderLibrary::Load(const std::string& name, const std::string& virtualPath)
     {
-        auto shader = Shader::Create(virtualPath);
+        auto shader = GraphicsDevice::Get().CreateShader(virtualPath);
         Add(name, shader);
         return shader;
     }

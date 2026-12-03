@@ -16,8 +16,8 @@ namespace FlyWhale
         Count
     };
 
-    inline constexpr uint32_t InvalidBinding = UINT32_MAX;
-    inline constexpr uint32_t InvalidSet     = UINT32_MAX;
+    inline constexpr uint32_t InvalidBinding = (std::numeric_limits<uint32_t>::max)();
+    inline constexpr uint32_t InvalidSet     = (std::numeric_limits<uint32_t>::max)();
     
     namespace ShaderBindingRules
     {
